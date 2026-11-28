@@ -11,6 +11,10 @@
     <name>JetLinks Core</name>
     <description>JetLinks 核心包</description>
 
+    <properties>
+        <hsweb.framework.version>5.0.4-SNAPSHOT</hsweb.framework.version>
+    </properties>
+
     <build>
         <plugins>
             <plugin>

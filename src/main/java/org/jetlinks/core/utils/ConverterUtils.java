@@ -80,24 +80,8 @@ public class ConverterUtils {
             );
         }
 
-        if (type instanceof ParameterizedType) {
-            ParameterizedType parameterizedType = ((ParameterizedType) type);
-            Type rawType = parameterizedType.getRawType();
-
-            if (rawType instanceof Class) {
-                Type[] args = parameterizedType.getActualTypeArguments();
-
-                Class[] arg = new Class[args.length];
-                for (int i = 0; i < args.length; i++) {
-                    if (args[i] instanceof Class) {
-                        arg[i] = (Class) args[i];
-                    } else {
-                        arg[i] = ResolvableType.forType(args[i]).toClass();
-                    }
-                }
-
-                return (T) FastBeanCopier.DEFAULT_CONVERT.convert(value, (Class) rawType, arg);
-            }
+        if (type instanceof ParameterizedType || type instanceof java.lang.reflect.GenericArrayType) {
+            return FastBeanCopier.DEFAULT_CONVERT.convert(value, ResolvableType.forType(type));
         }
 
         return TypeUtils.cast(value, type, ParserConfig.getGlobalInstance());

@@ -17,7 +17,7 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.Assert.*;
 
 public class RecordSerializationFrameTest {
-    private record Value(String id) { }
+    private record Value(String id) implements Serializable { }
     private record Bridge(Value first, Value second) { }
 
     private interface Writer {
@@ -40,7 +40,7 @@ public class RecordSerializationFrameTest {
     }
 
     @Test
-    public void keepsRecordWireBytes() throws Exception {
+    public void keepsHistoricalRecordWireBytesWhenExplicitlySelected() throws Exception {
         Value value = new Value("point");
         byte[] expected = wire(output -> {
             output.writeByte(0x24);
@@ -51,13 +51,17 @@ public class RecordSerializationFrameTest {
             output.writeUTF("id");
             SerializeUtils.writeObject(value.id(), output);
         });
-        assertArrayEquals(expected, wire(output -> SerializeUtils.writeObject(value, output)));
+        assertArrayEquals(expected, wire(output -> {
+            output.writeByte(0x24);
+            RecordSerializer.INSTANCE.serialize(value, output);
+        }));
+        assertEquals(0x0e, SerializeUtils.lookup(Value.class).getCode());
     }
 
     @Test
     public void directRecordSerializerKeepsIndependentFramesAndCallerStreamOpen() throws Exception {
         Value value = new Value("point");
-        SerializeUtils.Serializer codec = SerializeUtils.lookup(Value.class);
+        SerializeUtils.Serializer codec = RecordSerializer.INSTANCE;
         byte[] bytes = wire(output -> {
             codec.serialize(value, output);
             codec.serialize(value, output);

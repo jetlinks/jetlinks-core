@@ -9,8 +9,8 @@ import java.util.Map;
 import static org.junit.Assert.*;
 
 public class RecordSerializerConvergenceTest {
-    private record Item(String id) { }
-    private record Batch(Item[] items) { }
+    private record Item(String id) implements Serializable { }
+    private record Batch(Item[] items) implements Serializable { }
     private record Fatal(boolean fail) {
         private Fatal { if (fail) throw new LinkageError("constructor-fatal"); }
     }
@@ -56,6 +56,7 @@ public class RecordSerializerConvergenceTest {
         assertSame(records[0], records[2]);
         assertEquals(item, records[0]);
         assertNull(records[1]);
+        assertEquals(0x0e, SerializeUtils.lookup(Item[].class).getCode());
 
         assertArrayEquals(new State[]{State.ready, State.stopped},
                           (State[]) copy(new State[]{State.ready, State.stopped}));

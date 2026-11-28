@@ -9,18 +9,17 @@ import static org.junit.Assert.*;
 
 public class RecordSerializerTest {
     private record Leaf(String id, long epoch, BigDecimal decimal) implements Serializable { }
-    private record Node(Leaf leaf, Map<String, Leaf> values, List<Leaf> history) { }
-    private record Adjusted(int value) { @Override public int value() { return value * 2; } }
+    private record Node(Leaf leaf, Map<String, Leaf> values, List<Leaf> history) implements Serializable { }
+    private record Adjusted(int value) implements Serializable { @Override public int value() { return value * 2; } }
     private record Evolving(String id, int count, boolean active, char marker, String extra) { }
-    private record Nullable(String id, List<String> items, byte[] bytes) { }
+    private record Nullable(String id, List<String> items, byte[] bytes) implements Serializable { }
     private record Validated(int count) {
         private Validated { if (count < 0) throw new IllegalArgumentException("negative"); }
     }
     private record Loop(List<Object> links) { }
-    private record Link(String id, Link next) { }
+    private record Link(String id, Link next) implements Serializable { }
     private record Reentrant(Leaf value) implements Serializable { }
     private record Signed(Leaf first, Leaf second) { }
-    private record Outer(Leaf before, Reentrant nested, Leaf after) { }
     public record PluginRecord(String id) implements Serializable {
         public String getId() { return id; }
     }
@@ -56,14 +55,14 @@ public class RecordSerializerTest {
     }
 
     @Test
-    public void supportsNestedNonSerializableRecordsAndSharedReferences() throws Exception {
+    public void usesLegacyObjectCodeForSerializableRecordsAndSharedReferences() throws Exception {
         Leaf leaf = leaf();
         Node source = new Node(leaf, Map.of("value", leaf), List.of(leaf));
         Node restored = (Node) decode(encode(source));
         assertEquals(source, restored);
         assertSame(restored.leaf(), restored.values().get("value"));
         assertSame(restored.leaf(), restored.history().get(0));
-        assertEquals(RecordSerializer.CODE, SerializeUtils.lookup(leaf).getCode());
+        assertEquals(0x0e, SerializeUtils.lookup(leaf).getCode());
     }
 
     @Test
@@ -161,11 +160,12 @@ public class RecordSerializerTest {
     }
 
     @Test
-    public void rejectsCyclicRecordWithoutRecursingUntilOverflow() throws Exception {
-        var values = new ArrayList<Object>();
-        var source = new Loop(values);
-        values.add(source);
-        assertThrows(InvalidObjectException.class, () -> encode(source));
+    public void rejectsHistoricalCyclicRecordReferences() throws Exception {
+        assertThrows(StreamCorruptedException.class, () -> decode(wire(out -> {
+            out.writeByte(0x24); out.writeInt(1); out.writeInt(-1);
+            out.writeUTF(Loop.class.getName()); out.writeInt(1); out.writeUTF("links");
+            out.writeByte(0x0f); out.writeInt(1); out.writeByte(0x24); out.writeInt(-1);
+        })));
         assertEquals(leaf(), decode(encode(leaf())));
     }
 
@@ -173,7 +173,7 @@ public class RecordSerializerTest {
     public void failedStreamDoesNotRetainTheFrameOrPoisonNextCall() throws Exception {
         Leaf source = leaf();
         try (var output = new ObjectOutputStream(new ByteArrayOutputStream()) {
-            @Override public void writeInt(int value) throws IOException { throw new IOException("broken"); }
+            @Override public void writeByte(int value) throws IOException { throw new IOException("broken"); }
         }) {
             assertThrows(IOException.class, () -> SerializeUtils.writeObject(source, output));
         }
@@ -203,11 +203,11 @@ public class RecordSerializerTest {
             }
         });
         Leaf value = leaf();
-        Outer source = new Outer(value, new Reentrant(value), value);
-        Outer restored = (Outer) decode(encode(source));
+        List<?> source = List.of(value, new Reentrant(value), value);
+        List<?> restored = (List<?>) decode(encode(source));
         assertEquals(source, restored);
-        assertSame(restored.before(), restored.after());
-        assertNotSame(restored.before(), restored.nested().value());
+        assertSame(restored.get(0), restored.get(2));
+        assertNotSame(restored.get(0), ((Reentrant) restored.get(1)).value());
     }
 
     @Test

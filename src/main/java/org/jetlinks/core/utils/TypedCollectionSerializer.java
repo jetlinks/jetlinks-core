@@ -13,6 +13,7 @@ import java.io.Externalizable;
 import java.io.ObjectInput;
 import java.io.ObjectOutput;
 import java.io.Serializable;
+import java.io.StreamCorruptedException;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -53,8 +54,11 @@ class TypedCollectionSerializer implements SerializeUtils.Serializer {
         } else if (type == -2) {
             return input.readObject();
         } else {
-            size = input.readInt();
-            instance = CollectionType.VALUES[type].instance.apply(size);
+            if (type < 0 || type >= CollectionType.VALUES.length) {
+                throw new StreamCorruptedException("Invalid collection type: " + type);
+            }
+            size = SerializeUtils.readLength(input);
+            instance = CollectionType.VALUES[type].instance.apply(Math.max(1, Math.min(size, 8)));
         }
         if (size == 0) {
             return instance;
