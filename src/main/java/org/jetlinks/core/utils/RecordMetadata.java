@@ -1,6 +1,5 @@
 package org.jetlinks.core.utils;
 
-import com.google.common.base.Defaults;
 import reactor.core.Exceptions;
 
 import java.io.IOException;
@@ -8,8 +7,6 @@ import java.io.InvalidObjectException;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
-import java.util.HashMap;
-import java.util.Map;
 
 /**
  * Record组件字段及规范构造器元信息，供公共序列化适配器复用。
@@ -25,8 +22,6 @@ public final class RecordMetadata {
 
     private final Field[] fields;
     private final Constructor<?> constructor;
-    private final Map<String, Integer> indexes;
-    private final Object[] defaults;
 
     private RecordMetadata(Class<?> type) {
         if (!type.isRecord()) {
@@ -34,8 +29,6 @@ public final class RecordMetadata {
         }
         var components = type.getRecordComponents();
         fields = new Field[components.length];
-        indexes = new HashMap<>(components.length);
-        defaults = new Object[components.length];
         Class<?>[] types = new Class<?>[components.length];
         try {
             for (int index = 0; index < components.length; index++) {
@@ -45,8 +38,6 @@ public final class RecordMetadata {
                     throw new IllegalArgumentException("Record package is not open: " + type.getName());
                 }
                 types[index] = component.getType();
-                defaults[index] = Defaults.defaultValue(types[index]);
-                indexes.put(component.getName(), index);
             }
             constructor = type.getDeclaredConstructor(types);
             if (!constructor.trySetAccessible()) {
@@ -86,14 +77,6 @@ public final class RecordMetadata {
 
     String name(int index) {
         return fields[index].getName();
-    }
-
-    Integer index(String name) {
-        return indexes.get(name);
-    }
-
-    Object[] arguments() {
-        return defaults.clone();
     }
 
     private static InvalidObjectException invalid(String message, Throwable cause) {

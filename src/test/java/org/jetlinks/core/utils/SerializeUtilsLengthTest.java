@@ -5,6 +5,7 @@ import java.io.*;
 import java.math.BigInteger;
 import java.util.*;
 import static org.junit.Assert.*;
+import static org.jetlinks.core.utils.SerializationTestSupport.assertThrows;
 
 public class SerializeUtilsLengthTest {
     private interface Writer { void write(ObjectOutput out) throws Exception; }

@@ -96,21 +96,20 @@ Monitor 执行观测的 API、SPI、兼容边界与验证入口见 [执行观测
 
 默认 record 使用既有 OBJECT 类型码 `0x0e`，由所选对象流编解码；
 具体引用数组不能由原 ARRAY codec 精确恢复组件类型时，也使用 OBJECT。
-组件类型精确的数组继续使用 `0x0c`。默认不发送新增的 `0x24/0x25`，
-避免旧 Core 将未知码静默当作 null。原生对象流仍要求接收方具备对应类和后端适配能力；
+组件类型精确的数组继续使用 `0x0c`。原生对象流仍要求接收方具备对应类和后端适配能力；
 JDK 对象流要求 Serializable，FST record 适配属于 common-component。
 不保证任意历史 FST/JDK 版本、字段演进、循环对象图或混合后端互通。
 
-保留 `0x24/0x25` 历史字节读取：record 按组件名恢复，缺省字段取 Java 默认值，
-重复组件、错误类型及未知/循环引用明确报错。历史帧引用表经 Recycler 借用并在调用结束清空，
-不依赖线程上的当前帧。自定义 serializer 不应持有输入/输出到调用结束之后。
 `RecordMetadata` 提供可复用的原始组件读取和规范构造器元信息，不调用自定义访问器，
-具名模块须开放对应包。显式注册的serializer和跨classloader安全转换规则保持优先。
+具名模块须开放对应包。显式注册的 serializer 和跨 classloader 安全转换规则保持优先。
+serializer 直接接收调用方的 ObjectInput/ObjectOutput；内部不占用 `0x24/0x25` 扩展码。
+未知且未注册的类型码明确报错，不静默返回 null。
 
 显式调用`convertToSafelySerializable`默认将record按原始组件名和值转换为Map，
 保留null组件且不调用自定义访问器；嵌套组件递归复用已有安全值转换。
 显式Jsonable及`addSafelySerializable`声明保持优先。接收方在知道目标Type的边界
 使用 FastBeanCopier 的完整 ResolvableType 绑定恢复自身 DTO，包括嵌套集合及泛型数组。
+RPC 值转换与公共命令响应转换使用同一完整类型入口；命令显式设置的转换器仍优先。
 此入口依赖包含该转换能力的 hsweb-core 5.0.4-SNAPSHOT，须与 Core 配套构建发布。
 安全 Map 路径不携带 record 类名，不改变普通对象序列化协议；
 保留的JDK对象和显式安全类型仍按既有codec处理，不承诺任意对象图均无类依赖。

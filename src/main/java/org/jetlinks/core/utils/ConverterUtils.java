@@ -81,10 +81,20 @@ public class ConverterUtils {
         }
 
         if (type instanceof ParameterizedType || type instanceof java.lang.reflect.GenericArrayType) {
-            return FastBeanCopier.DEFAULT_CONVERT.convert(value, ResolvableType.forType(type));
+            return convert(value, ResolvableType.forType(type));
         }
 
         return TypeUtils.cast(value, type, ParserConfig.getGlobalInstance());
+    }
+
+    /** 保留目标类型变量的解析上下文，避免继承命令中的泛型退化为原始 Type。 */
+    @SuppressWarnings("unchecked")
+    public static <T> T convert(Object value, ResolvableType type) {
+        if (!type.hasGenerics() && !type.isArray()) {
+            return convert(value, type.toClass());
+        }
+        return value == null ? (T) getNullValue(type.toClass())
+            : FastBeanCopier.DEFAULT_CONVERT.convert(value, type);
     }
 
     /**

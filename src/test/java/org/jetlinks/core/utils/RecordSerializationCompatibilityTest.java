@@ -7,8 +7,9 @@ import java.lang.reflect.Field;
 import java.util.Map;
 
 import static org.junit.Assert.*;
+import static org.jetlinks.core.utils.SerializationTestSupport.assertThrows;
 
-public class RecordSerializerConvergenceTest {
+public class RecordSerializationCompatibilityTest {
     private record Item(String id) implements Serializable { }
     private record Batch(Item[] items) implements Serializable { }
     private record Fatal(boolean fail) {
@@ -100,28 +101,12 @@ public class RecordSerializerConvergenceTest {
     }
 
     @Test
-    public void rejectsDuplicateUnknownComponents() throws Exception {
-        byte[] bytes = encode(output -> {
-            output.writeByte(0x24);
-            output.writeInt(1);
-            output.writeInt(-1);
-            output.writeUTF(Item.class.getName());
-            output.writeInt(2);
-            output.writeUTF("future");
-            output.writeUTF("future");
-            SerializeUtils.writeObject("first", output);
-            SerializeUtils.writeObject("second", output);
-        });
-        assertThrows(StreamCorruptedException.class, () -> decode(bytes));
-    }
-
-    @Test
     @SuppressWarnings("unchecked")
     public void avoidsRetainingUnregisteredForeignClasses() throws Exception {
         String name = ForeignRecord.class.getName();
         byte[] bytes;
         try (InputStream input = ForeignRecord.class.getResourceAsStream(
-            "RecordSerializerConvergenceTest$ForeignRecord.class")) {
+            "RecordSerializationCompatibilityTest$ForeignRecord.class")) {
             assertNotNull(input);
             bytes = input.readAllBytes();
         }
@@ -154,17 +139,4 @@ public class RecordSerializerConvergenceTest {
         assertSame(explicit, SerializeUtils.lookup(foreign));
     }
 
-    @Test
-    public void rejectsInvalidTypedArraysWithoutAllocatingFromAnUntrustedLength() throws Exception {
-        assertThrows(StreamCorruptedException.class, () -> decode(encode(output -> {
-            output.writeByte(0x25); output.writeUTF(String.class.getName()); output.writeInt(-1);
-        })));
-        assertThrows(EOFException.class, () -> decode(encode(output -> {
-            output.writeByte(0x25); output.writeUTF(String.class.getName()); output.writeInt(Integer.MAX_VALUE);
-        })));
-        assertThrows(InvalidObjectException.class, () -> decode(encode(output -> {
-            output.writeByte(0x25); output.writeUTF(String.class.getName()); output.writeInt(1);
-            SerializeUtils.writeObject(42, output);
-        })));
-    }
 }

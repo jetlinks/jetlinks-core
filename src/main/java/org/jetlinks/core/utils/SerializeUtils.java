@@ -28,7 +28,6 @@ import org.springframework.util.ConcurrentReferenceHashMap;
 import java.io.ByteArrayOutputStream;
 import java.io.Externalizable;
 import java.io.IOException;
-import java.io.InvalidObjectException;
 import java.io.ObjectInput;
 import java.io.ObjectOutput;
 import java.io.Serializable;
@@ -55,7 +54,6 @@ public class SerializeUtils {
         }
         registerSerializer(new TypedMapSerializer());
         registerSerializer(new TypedCollectionSerializer());
-        registerSerializer(RecordSerializer.INSTANCE);
         registerSerializer(ExceptionSerializer.global);
 
         cache.put(StackTraceElement.class, InternalSerializers.StackTraceElement);
@@ -219,13 +217,8 @@ public class SerializeUtils {
     @SneakyThrows
     public static void writeObject(Object obj, ObjectOutput out) {
         Serializer serializer = obj == null ? InternalSerializers.NULL : lookup(obj);
-        int code = serializer.getCode() & 0xff;
-        out.writeByte(code);
-        if (isScalarCode(code) || out instanceof RecordSerializer.OutputFrame) {
-            serializer.serialize(obj, out);
-        } else {
-            RecordSerializer.write(obj, out, serializer);
-        }
+        out.writeByte(serializer.getCode());
+        serializer.serialize(obj, out);
     }
 
     @SneakyThrows
@@ -237,16 +230,7 @@ public class SerializeUtils {
     @SneakyThrows
     public static Object readObject(ObjectInput input) {
         int code = input.readUnsignedByte();
-        Serializer serializer = readSerializer(code);
-        if (isScalarCode(code) || input instanceof RecordSerializer.InputFrame) {
-            return serializer.deserialize(input);
-        }
-        return RecordSerializer.read(input, serializer);
-    }
-
-    // 0..STRING为协议中固定的基础值类型，不会递归引用record。
-    private static boolean isScalarCode(int code) {
-        return code <= InternalSerializers.STRING.getCode();
+        return readSerializer(code).deserialize(input);
     }
 
     private static Serializer readSerializer(int code) throws IOException {
@@ -344,7 +328,7 @@ public class SerializeUtils {
 
     private static Serializer resolveSerializer(Class<?> type) {
         if (type.isRecord()) {
-            // v3 混合版本只能写入已有类型码；0x24/0x25 保留历史读取。
+            // record 由所选对象流处理，显式注册的 codec 已在 cache 中优先命中。
             return InternalSerializers.OBJECT;
         }
         if (type.isArray() && !type.getComponentType().isPrimitive()) {
@@ -747,40 +731,6 @@ public class SerializeUtils {
 
             }
         },
-        TYPED_ARRAY(0x25, Object[].class) {
-            @Override
-            @SneakyThrows
-            Object read(ObjectInput input) {
-                Class<?> component = SerializeUtils.getClass(input.readUTF());
-                int length = readLength(input);
-                if (component.isPrimitive() || length < 0) {
-                    throw new StreamCorruptedException("Invalid reference array: " + component.getName() + "[" + length + "]");
-                }
-                // 先消费实际元素，避免仅凭不可信长度分配大数组。
-                List<Object> values = new ArrayList<>();
-                for (int index = 0; index < length; index++) {
-                    values.add(readObject(input));
-                }
-                try {
-                    return values.toArray((Object[]) Array.newInstance(component, values.size()));
-                } catch (ArrayStoreException error) {
-                    InvalidObjectException invalid = new InvalidObjectException("Invalid array element for " + component.getName());
-                    invalid.initCause(error);
-                    throw invalid;
-                }
-            }
-
-            @Override
-            @SneakyThrows
-            void write(Object value, ObjectOutput output) {
-                output.writeUTF(value.getClass().getComponentType().getName());
-                Object[] array = (Object[]) value;
-                output.writeInt(array.length);
-                for (Object element : array) {
-                    writeObject(element, output);
-                }
-            }
-        },
         MAP(0x0D, Map.class) {
             @Override
             Object read(ObjectInput input) {
@@ -1100,10 +1050,10 @@ public class SerializeUtils {
 
         Class<?> getJavaType();
 
-        /** 输入仅在当前调用期间有效，应通过ObjectInput接口使用。 */
+        /** 接收调用方传入的对象流。 */
         Object deserialize(ObjectInput input);
 
-        /** 输出仅在当前调用期间有效，应通过ObjectOutput接口使用。 */
+        /** 接收调用方传入的对象流。 */
         void serialize(Object value, ObjectOutput output);
     }
 }
