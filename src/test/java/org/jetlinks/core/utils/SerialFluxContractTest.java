@@ -9,6 +9,7 @@ import reactor.test.StepVerifier;
 import reactor.util.context.Context;
 
 import java.util.ArrayList;
+import java.util.ArrayDeque;
 import java.util.List;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
@@ -57,6 +58,28 @@ public class SerialFluxContractTest {
         assertEquals(1, cancelled.get());
         assertEquals(2, errors.get());
         assertEquals(0, serial.size());
+    }
+
+    @Test
+    public void disposalDoesNotRequeueRemainingWaiters() {
+        AtomicInteger offers = new AtomicInteger();
+        var serial = new SerialFlux<Integer>(() -> new ArrayDeque<>() {
+            @Override public boolean offer(SerialFlux.Pending<Integer> pending) {
+                offers.incrementAndGet();
+                return super.offer(pending);
+            }
+        });
+        CompletableFuture<Integer> active = serial.join(Mono.<Integer>never()).toFuture();
+        List<CompletableFuture<Integer>> waiting = new ArrayList<>();
+        for (int i = 0; i < 64; i++) waiting.add(serial.join(Mono.just(i)).toFuture());
+        int acceptedOffers = offers.get();
+
+        serial.dispose();
+
+        assertTrue(active.isCancelled());
+        waiting.forEach(future -> assertTrue(future.isCancelled()));
+        assertEquals(0, serial.size());
+        assertEquals("Shutdown must not reinsert work that it is already removing", acceptedOffers, offers.get());
     }
 
     @Test
