@@ -103,6 +103,7 @@ JDK 对象流要求 Serializable，FST record 适配属于 common-component。
 `RecordMetadata` 提供可复用的原始组件读取和规范构造器元信息，不调用自定义访问器，
 具名模块须开放对应包。显式注册到具体类的 serializer 和跨 classloader 安全转换规则保持优先。
 serializer 直接接收调用方的 ObjectInput/ObjectOutput；内部不占用 `0x24/0x25` 扩展码。
+引用数组按当前组件 serializer 选择编码，后续注册的组件 serializer 仍能生效；显式数组 serializer 优先。
 未知且未注册的类型码明确报错，不静默返回 null。
 
 显式调用`convertToSafelySerializable`默认将record按原始组件名和值转换为Map，

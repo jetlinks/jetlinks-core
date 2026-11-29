@@ -12,6 +12,29 @@ public class SerializerExtensionTest {
     private interface Value { String text(); }
     private record First(String text) implements Value { }
     private record Second(String text) implements Value { }
+    private record LateValue(String text) implements Value { }
+
+    @Test
+    public void appliesComponentCodecsRegisteredAfterArrayLookup() throws Exception {
+        SerializeUtils.lookup(LateValue[].class);
+        ObjectOutput[] writer = new ObjectOutput[1];
+        ObjectInput[] reader = new ObjectInput[1];
+        SerializeUtils.registerSerializer(codec(0x79, LateValue.class, LateValue::new, writer, reader));
+        LateValue[] source = {new LateValue("late"), null};
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (ObjectOutputStream output = new ObjectOutputStream(bytes)) {
+            writer[0] = output;
+            SerializeUtils.writeObject(source, output);
+            output.writeUTF("after");
+        }
+        try (ObjectInputStream input = new ObjectInputStream(new ByteArrayInputStream(bytes.toByteArray()))) {
+            reader[0] = input;
+            Object restored = SerializeUtils.readObject(input);
+            assertEquals(LateValue[].class, restored.getClass());
+            assertArrayEquals(source, (LateValue[]) restored);
+            assertEquals("after", input.readUTF());
+        }
+    }
 
     @Test
     public void restoresExtensionCodesAndPassesTheOriginalStreamsToRecordCodecs() throws Exception {

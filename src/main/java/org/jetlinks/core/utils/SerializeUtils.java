@@ -321,6 +321,12 @@ public class SerializeUtils {
         if (type.getClassLoader() != null && type.getClassLoader() != SerializeUtils.class.getClassLoader()) {
             return InternalSerializers.JSON;
         }
+        if (type.isArray() && !type.getComponentType().isPrimitive()) {
+            Class<?> component = type.getComponentType();
+            Serializer element = lookup(component);
+            // 数组编码依赖当前组件codec，不能缓存后阻止稍后注册的组件codec生效。
+            return element.getJavaType() == component ? InternalSerializers.ARRAY : InternalSerializers.OBJECT;
+        }
         Serializer resolved = resolveSerializer(type);
         Serializer existing = cache.putIfAbsent(javaType, resolved);
         return existing == null ? resolved : existing;
@@ -330,12 +336,6 @@ public class SerializeUtils {
         if (type.isRecord()) {
             // record 由所选对象流处理，显式注册的 codec 已在 cache 中优先命中。
             return InternalSerializers.OBJECT;
-        }
-        if (type.isArray() && !type.getComponentType().isPrimitive()) {
-            Class<?> component = type.getComponentType();
-            Serializer element = lookup(component);
-            // 旧ARRAY只保存element codec；其基类型不足以还原具体数组时补充组件类型。
-            return element.getJavaType() == component ? InternalSerializers.ARRAY : InternalSerializers.OBJECT;
         }
         for (Serializer serializer : all) {
             if (serializer != null && serializer.getJavaType().isAssignableFrom(type)) {
