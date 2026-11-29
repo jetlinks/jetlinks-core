@@ -101,7 +101,7 @@ JDK 对象流要求 Serializable，FST record 适配属于 common-component。
 不保证任意历史 FST/JDK 版本、字段演进、循环对象图或混合后端互通。
 
 `RecordMetadata` 提供可复用的原始组件读取和规范构造器元信息，不调用自定义访问器，
-具名模块须开放对应包。显式注册的 serializer 和跨 classloader 安全转换规则保持优先。
+具名模块须开放对应包。显式注册到具体类的 serializer 和跨 classloader 安全转换规则保持优先。
 serializer 直接接收调用方的 ObjectInput/ObjectOutput；内部不占用 `0x24/0x25` 扩展码。
 未知且未注册的类型码明确报错，不静默返回 null。
 
@@ -111,6 +111,8 @@ serializer 直接接收调用方的 ObjectInput/ObjectOutput；内部不占用 `
 使用 FastBeanCopier 的完整 ResolvableType 绑定恢复自身 DTO，包括嵌套集合及泛型数组。
 RPC 值转换与公共命令响应转换使用同一完整类型入口；命令显式设置的转换器仍优先。
 此入口依赖包含该转换 API 的 hsweb-core 5.0.3-SNAPSHOT 或 5.0.4-SNAPSHOT 产物，须先发布对应维护线的修复，再构建 Core。同名旧 SNAPSHOT 缓存仍可能缺少该 API，平台应统一管理 Core 与 hsweb 的运行版本。
+Core 1.3.3-SNAPSHOT 同时被平台 2.20 / 2.21 使用，发布前两条平台管理的 hsweb 维护线都须具备此 API；
+仅更新 5.0.3 不能满足仍管理 5.0.4 的平台。
 安全 Map 路径不携带 record 类名，不改变普通对象序列化协议；
 保留的JDK对象和显式安全类型仍按既有codec处理，不承诺任意对象图均无类依赖。
 
