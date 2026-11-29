@@ -1,8 +1,8 @@
 package org.jetlinks.core.command;
 
-import org.hswebframework.web.bean.FastBeanCopier;
 import org.jetlinks.core.message.codec.http.HttpUtils;
 import org.jetlinks.core.metadata.FunctionMetadata;
+import org.jetlinks.core.utils.ConverterUtils;
 import org.reactivestreams.Publisher;
 import org.springframework.core.ResolvableType;
 import reactor.core.publisher.Flux;
@@ -219,22 +219,10 @@ public class CommandUtils {
      * @return 转换后的数据
      */
     public static Object convertData(ResolvableType type, Object value) {
-        if (type.isInstance(value) || value == null || type.toClass() == Void.class) {
+        if (value == null || type.toClass() == Void.class) {
             return value;
         }
-        ResolvableType[] genType = type.getGenerics();
-
-        Class<?>[] genClazz;
-        if (genType.length == 0) {
-            genClazz = FastBeanCopier.EMPTY_CLASS_ARRAY;
-        } else {
-            genClazz = new Class[genType.length];
-            for (int i = 0; i < genType.length; i++) {
-                genClazz[i] = genType[i].toClass();
-            }
-        }
-        return FastBeanCopier.DEFAULT_CONVERT
-            .convert(value, type.toClass(), genClazz);
+        return ConverterUtils.convert(value, type);
     }
 
     /**

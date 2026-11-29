@@ -25,10 +25,13 @@ import org.joda.time.LocalDateTime;
 import org.springframework.util.ClassUtils;
 import org.springframework.util.ConcurrentReferenceHashMap;
 
+import java.io.ByteArrayOutputStream;
 import java.io.Externalizable;
+import java.io.IOException;
 import java.io.ObjectInput;
 import java.io.ObjectOutput;
 import java.io.Serializable;
+import java.io.StreamCorruptedException;
 import java.lang.reflect.Array;
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -87,6 +90,7 @@ public class SerializeUtils {
      * @param copy  是否赋值对象
      * @return 转换后的对象
      */
+    @SneakyThrows
     public static Object convertToSafelySerializable(Object value, boolean copy) {
         if (value == null ||
             value instanceof CharSequence ||
@@ -153,13 +157,20 @@ public class SerializeUtils {
             return val;
         }
 
-        if (clazz.getName().startsWith("java.")) {
-            return true;
-        }
-        if (safelySerializable.contains(value.getClass())) {
+        if (safelySerializable.contains(clazz)) {
             return value;
         }
-
+        if (clazz.isRecord()) {
+            RecordMetadata metadata = RecordMetadata.of(clazz);
+            Map<String, Object> components = new LinkedHashMap<>();
+            for (int index = 0; index < metadata.size(); index++) {
+                components.put(metadata.name(index), convertToSafelySerializable(metadata.value(value, index), copy));
+            }
+            return components;
+        }
+        if (clazz.getName().startsWith("java.")) {
+            return value;
+        }
         return convertToSafelySerializable(FastBeanCopier.copy(value, new LinkedHashMap<>()), copy);
     }
 
@@ -205,12 +216,7 @@ public class SerializeUtils {
 
     @SneakyThrows
     public static void writeObject(Object obj, ObjectOutput out) {
-        Serializer serializer;
-        if (obj == null) {
-            serializer = InternalSerializers.NULL;
-        } else {
-            serializer = lookup(obj);
-        }
+        Serializer serializer = obj == null ? InternalSerializers.NULL : lookup(obj);
         out.writeByte(serializer.getCode());
         serializer.serialize(obj, out);
     }
@@ -223,11 +229,16 @@ public class SerializeUtils {
 
     @SneakyThrows
     public static Object readObject(ObjectInput input) {
-        Serializer serializer = all[input.readUnsignedByte()];
+        int code = input.readUnsignedByte();
+        return readSerializer(code).deserialize(input);
+    }
+
+    private static Serializer readSerializer(int code) throws IOException {
+        Serializer serializer = all[code];
         if (serializer == null) {
-            return null;
+            throw new StreamCorruptedException("Unknown serializer code: " + code);
         }
-        return serializer.deserialize(input);
+        return serializer;
     }
 
     public static Serializer lookup(Object readyToSer) {
@@ -301,28 +312,37 @@ public class SerializeUtils {
     }
 
     public static Serializer lookup(Class<?> javaType) {
-        return cache.computeIfAbsent(javaType, t -> {
-            if (t.isPrimitive()) {
-                t = Primitives.wrap(t);
-            }
-            //不是同一个classLoader.使用json序列化.
-            if (t.getClassLoader() != null && t.getClassLoader() != SerializeUtils.class.getClassLoader()) {
-                return InternalSerializers.JSON;
-            }
-
-            for (Serializer type : all) {
-                if (type == null) {
-                    continue;
-                }
-                if (type.getJavaType() == t || type.getJavaType().isAssignableFrom(t)) {
-                    return type;
-                }
-            }
-            if (t.isArray() && !t.getComponentType().isPrimitive()) {
-                return InternalSerializers.ARRAY;
-            }
+        Serializer cached = cache.get(javaType);
+        if (cached != null) {
+            return cached;
+        }
+        Class<?> type = javaType.isPrimitive() ? Primitives.wrap(javaType) : javaType;
+        // 安全降级不缓存外部Class，避免Core延长插件类加载器的生命周期。
+        if (type.getClassLoader() != null && type.getClassLoader() != SerializeUtils.class.getClassLoader()) {
             return InternalSerializers.JSON;
-        });
+        }
+        if (type.isArray() && !type.getComponentType().isPrimitive()) {
+            Class<?> component = type.getComponentType();
+            Serializer element = lookup(component);
+            // 数组编码依赖当前组件codec，不能缓存后阻止稍后注册的组件codec生效。
+            return element.getJavaType() == component ? InternalSerializers.ARRAY : InternalSerializers.OBJECT;
+        }
+        Serializer resolved = resolveSerializer(type);
+        Serializer existing = cache.putIfAbsent(javaType, resolved);
+        return existing == null ? resolved : existing;
+    }
+
+    private static Serializer resolveSerializer(Class<?> type) {
+        if (type.isRecord()) {
+            // record 由所选对象流处理，显式注册的 codec 已在 cache 中优先命中。
+            return InternalSerializers.OBJECT;
+        }
+        for (Serializer serializer : all) {
+            if (serializer != null && serializer.getJavaType().isAssignableFrom(type)) {
+                return serializer;
+            }
+        }
+        return InternalSerializers.JSON;
     }
 
     @SneakyThrows
@@ -330,9 +350,9 @@ public class SerializeUtils {
     public static <K, T> Map<K, T> readMap(ObjectInput in,
                                            Function<Integer, Map<K, T>> mapBuilder) {
         //header
-        int headerSize = in.readInt();
+        int headerSize = readLength(in);
 
-        Map<K, T> map = mapBuilder.apply(Math.max(8, headerSize));
+        Map<K, T> map = mapBuilder.apply(8);
 
         for (int i = 0; i < headerSize; i++) {
             Object key = readObject(in);
@@ -348,9 +368,9 @@ public class SerializeUtils {
                                            Function<Object, T> valueMapper,
                                            Function<Integer, Map<K, T>> mapBuilder) {
         //header
-        int headerSize = in.readInt();
+        int headerSize = readLength(in);
 
-        Map<K, T> map = mapBuilder.apply(Math.max(8, headerSize));
+        Map<K, T> map = mapBuilder.apply(8);
 
         for (int i = 0; i < headerSize; i++) {
             K key = keyMapper.apply(readObject(in));
@@ -364,7 +384,7 @@ public class SerializeUtils {
     public static void readKeyValue(ObjectInput in,
                                     BiConsumer<String, Object> consumer) {
         //header
-        int headerSize = in.readInt();
+        int headerSize = readLength(in);
         for (int i = 0; i < headerSize; i++) {
             String key = String.valueOf(readObject(in));
             consumer.accept(key, readObject(in));
@@ -403,8 +423,36 @@ public class SerializeUtils {
     }
 
     @SneakyThrows
+    static int readLength(ObjectInput input) {
+        int length = input.readInt();
+        if (length < 0) {
+            throw new StreamCorruptedException("Negative length: " + length);
+        }
+        return length;
+    }
+
+    @SneakyThrows
+    private static byte[] readBytes(ObjectInput input) {
+        int length = readLength(input);
+        byte[] buffer = new byte[Math.min(length, 8192)];
+        if (length <= buffer.length) {
+            input.readFully(buffer);
+            return buffer;
+        }
+        // 不根据声明长度预分配；仅为实际收到的数据扩容。
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream(buffer.length);
+        for (int remaining = length; remaining > 0;) {
+            int count = Math.min(remaining, buffer.length);
+            input.readFully(buffer, 0, count);
+            bytes.write(buffer, 0, count);
+            remaining -= count;
+        }
+        return bytes.toByteArray();
+    }
+
+    @SneakyThrows
     private static Class<?> loadClass(String name) {
-        return SerializeUtils.class.getClassLoader().loadClass(name);
+        return Class.forName(name, false, SerializeUtils.class.getClassLoader());
     }
 
     @SneakyThrows
@@ -557,9 +605,7 @@ public class SerializeUtils {
                     return BigDecimal.valueOf(input.readLong(), scale);
                 }
                 int scale = input.readInt();
-                int len = input.readInt();
-                byte[] bytes = new byte[len];
-                input.read(bytes);
+                byte[] bytes = readBytes(input);
                 BigInteger b = new BigInteger(bytes);
                 return new BigDecimal(b, scale);
             }
@@ -616,9 +662,7 @@ public class SerializeUtils {
                 if (SMALL == type) {
                     return BigInteger.valueOf(input.readLong());
                 }
-                int len = input.readInt();
-                byte[] bytes = new byte[len];
-                input.read(bytes);
+                byte[] bytes = readBytes(input);
                 return new BigInteger(bytes);
             }
 
@@ -663,13 +707,13 @@ public class SerializeUtils {
             @Override
             @SneakyThrows
             Object read(ObjectInput input) {
-                Serializer serializer = all[input.readUnsignedByte()];
-                int len = input.readInt();
-                Object array = Array.newInstance(serializer.getJavaType(), len);
+                Serializer serializer = readSerializer(input.readUnsignedByte());
+                int len = readLength(input);
+                List<Object> values = new ArrayList<>();
                 for (int i = 0; i < len; i++) {
-                    Array.set(array, i, SerializeUtils.readObject(input));
+                    values.add(SerializeUtils.readObject(input));
                 }
-                return array;
+                return values.toArray((Object[]) Array.newInstance(serializer.getJavaType(), values.size()));
             }
 
             @Override
@@ -715,8 +759,8 @@ public class SerializeUtils {
             @Override
             @SneakyThrows
             Object read(ObjectInput input) {
-                int len = input.readInt();
-                List<Object> list = new ArrayList<>(len);
+                int len = readLength(input);
+                List<Object> list = new ArrayList<>();
                 for (int i = 0; i < len; i++) {
                     list.add(SerializeUtils.readObject(input));
                 }
@@ -740,8 +784,8 @@ public class SerializeUtils {
             @Override
             @SneakyThrows
             Object read(ObjectInput input) {
-                int len = input.readInt();
-                Set<Object> list = Sets.newLinkedHashSetWithExpectedSize(len);
+                int len = readLength(input);
+                Set<Object> list = new LinkedHashSet<>();
                 for (int i = 0; i < len; i++) {
                     list.add(SerializeUtils.readObject(input));
                 }
@@ -766,8 +810,8 @@ public class SerializeUtils {
             @Override
             @SneakyThrows
             Object read(ObjectInput input) {
-                int len = input.readInt();
-                Set<Object> list = ConcurrentHashMap.newKeySet(len);
+                int len = readLength(input);
+                Set<Object> list = ConcurrentHashMap.newKeySet();
                 for (int i = 0; i < len; i++) {
                     list.add(SerializeUtils.readObject(input));
                 }
@@ -819,12 +863,7 @@ public class SerializeUtils {
             @Override
             @SneakyThrows
             Object read(ObjectInput input) {
-                int len = input.readInt();
-                if (len == 0) {
-                    return Unpooled.EMPTY_BUFFER;
-                }
-                byte[] bytes = new byte[len];
-                input.readFully(bytes);
+                byte[] bytes = readBytes(input);
                 return Unpooled.wrappedBuffer(bytes);
             }
         },
@@ -848,9 +887,7 @@ public class SerializeUtils {
             @Override
             @SneakyThrows
             Object read(ObjectInput input) {
-                int len = input.readInt();
-                byte[] bytes = new byte[len];
-                input.readFully(bytes);
+                byte[] bytes = readBytes(input);
                 return ByteBuffer.wrap(bytes);
             }
         },
@@ -873,9 +910,7 @@ public class SerializeUtils {
             Object read(ObjectInput input) {
                 String clazz = input.readUTF();
                 Class<?> tClass = SerializeUtils.getClass(clazz);
-                int len = input.readInt();
-                byte[] jsonByte = new byte[len];
-                input.readFully(jsonByte);
+                byte[] jsonByte = readBytes(input);
                 return com.alibaba.fastjson.JSON.parseObject(jsonByte, tClass);
             }
 
@@ -901,12 +936,12 @@ public class SerializeUtils {
             @Override
             @SneakyThrows
             Object read(ObjectInput input) {
-                int size = input.readInt();
-                String[] arr = new String[size];
+                int size = readLength(input);
+                List<String> parts = new ArrayList<>();
                 for (int i = 0; i < size; i++) {
-                    arr[i] = RecyclerUtils.intern(input.readUTF());
+                    parts.add(RecyclerUtils.intern(input.readUTF()));
                 }
-                return SharedPathString.of(arr);
+                return SharedPathString.of(parts.toArray(new String[0]));
             }
 
             @Override
@@ -924,12 +959,12 @@ public class SerializeUtils {
             @SneakyThrows
             Object read(ObjectInput input) {
                 char c = input.readChar();
-                int size = input.readInt();
-                String[] arr = new String[size];
+                int size = readLength(input);
+                List<String> parts = new ArrayList<>();
                 for (int i = 0; i < size; i++) {
-                    arr[i] = input.readUTF();
+                    parts.add(input.readUTF());
                 }
-                return SeparatedString.create(c, arr);
+                return SeparatedString.create(c, parts.toArray(new String[0]));
             }
 
             @Override
@@ -1015,8 +1050,10 @@ public class SerializeUtils {
 
         Class<?> getJavaType();
 
+        /** 接收调用方传入的对象流。 */
         Object deserialize(ObjectInput input);
 
+        /** 接收调用方传入的对象流。 */
         void serialize(Object value, ObjectOutput output);
     }
 }
