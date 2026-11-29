@@ -153,14 +153,21 @@ class DefaultReactiveCacheContainer<K, V> implements ReactiveCacheContainer<K, V
                 if (onlyIfAbsent && (loaded != null || pending != 0)) return ref();
                 if (pending++ == 0) idle = Sinks.empty();
             }
+            Object handoff = new Object();
             Mono<T> work = Mono.defer(() -> {
                     if (detached) return Mono.empty();
                     T previous = loaded;
                     return onlyIfAbsent && previous != null ? Mono.just(previous) : compute.apply(previous);
                 })
-                .flatMap(this::replace)
+                // Only a value emitted by the loader crosses the ownership boundary. A broad
+                // Disposable hook also sees borrowed intermediates such as a Spring connection pool.
+                .map(value -> new LoadResult<>(handoff, value))
+                .flatMap(result -> replace(result.value))
                 .takeUntilOther(removed.asMono())
-                .doOnDiscard(Disposable.class, this::discard)
+                .doOnDiscard(LoadResult.class, result -> {
+                    // Nested cache loads inherit discard hooks; each load handles only its own handoff.
+                    if (result.handoff == handoff) discard(result.value);
+                })
                 .contextWrite(Context.of(context).put(DefaultReactiveCacheContainer.class, this));
             return updates.join(work.flux()).singleOrEmpty().doOnEach(signal -> {
                 if (signal.isOnComplete() || signal.isOnError()) finished(signal.getThrowable());
@@ -243,5 +250,16 @@ class DefaultReactiveCacheContainer<K, V> implements ReactiveCacheContainer<K, V
 
         @Override
         public void dispose() { disposeValue(detach()); }
+    }
+
+    /** Tags the cache's emitted result without exposing cleanup hooks to the loader's intermediates. */
+    private static final class LoadResult<T> {
+        private final Object handoff;
+        private final T value;
+
+        private LoadResult(Object handoff, T value) {
+            this.handoff = handoff;
+            this.value = value;
+        }
     }
 }
