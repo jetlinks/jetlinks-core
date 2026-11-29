@@ -12,7 +12,7 @@
     <description>JetLinks 核心包</description>
 
     <properties>
-        <hsweb.framework.version>5.0.4-SNAPSHOT</hsweb.framework.version>
+        <hsweb.framework.version>5.0.3-SNAPSHOT</hsweb.framework.version>
     </properties>
 
     <build>

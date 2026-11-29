@@ -110,7 +110,7 @@ serializer 直接接收调用方的 ObjectInput/ObjectOutput；内部不占用 `
 显式Jsonable及`addSafelySerializable`声明保持优先。接收方在知道目标Type的边界
 使用 FastBeanCopier 的完整 ResolvableType 绑定恢复自身 DTO，包括嵌套集合及泛型数组。
 RPC 值转换与公共命令响应转换使用同一完整类型入口；命令显式设置的转换器仍优先。
-此入口依赖包含该转换能力的 hsweb-core 5.0.4-SNAPSHOT，须与 Core 配套构建发布。
+此入口依赖包含该转换 API 的 hsweb-core 5.0.3-SNAPSHOT 或 5.0.4-SNAPSHOT 产物，须先发布对应维护线的修复，再构建 Core。同名旧 SNAPSHOT 缓存仍可能缺少该 API，平台应统一管理 Core 与 hsweb 的运行版本。
 安全 Map 路径不携带 record 类名，不改变普通对象序列化协议；
 保留的JDK对象和显式安全类型仍按既有codec处理，不承诺任意对象图均无类依赖。
 
