@@ -8,6 +8,7 @@ import org.jetlinks.core.metadata.types.ObjectType;
 import org.jetlinks.core.metadata.unit.ValueUnits;
 import org.jetlinks.core.utils.MetadataUtils;
 import org.springframework.core.ResolvableType;
+import reactor.core.Exceptions;
 
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
@@ -71,6 +72,21 @@ public final class MetricSet {
 
     public List<Metric> getMetrics() {
         return metrics;
+    }
+
+    /** Read a bounded projection without retaining the target; a failing getter affects only its own value. */
+    public Map<String, MetricSnapshot.Value> read(Object target, Collection<String> properties) {
+        Map<String, MetricSnapshot.Value> values = new LinkedHashMap<>();
+        for (Metric metric : metrics) {
+            if (properties != null && !properties.contains(metric.getId())) continue;
+            try {
+                values.put(metric.getId(), MetricSnapshot.Value.available(metric.read(target)));
+            } catch (Throwable error) {
+                Exceptions.throwIfFatal(error);
+                values.put(metric.getId(), MetricSnapshot.Value.unavailable());
+            }
+        }
+        return values;
     }
 
     /**
