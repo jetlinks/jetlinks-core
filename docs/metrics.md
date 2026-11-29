@@ -4,7 +4,7 @@
 
 `ConnectionMetricsRecorder` 为传输适配器提供固定内存的流量、消息、连接回调和请求耗时累计，不保留报文、逐次样本或定时任务。实际收发字节与解码消息分别记录；`recordRequest` 在每次订阅时独立测时，取消不计为失败，空结果不作为成功确认。通过 `ConnectionMetrics` 读取当前通信指标，`toInfo()` 同时携带成功确认的原始样本数与累计耗时，以便跨连接按样本数加权，未开启的耗时分布保持空值。`activeConnections`、`connectAttempts`、`connectFailures` 描述物理传输资源，按公开契约采样并随 `toInfo()` 和聚合快照传递；未接入能力时为空，不能冒充零。会话代际的 opened／closed 事件继续由独立的 `ConnectionLifecycleRecorder` 表达，不与物理连接计数混用。重连次数不从多连接资源的建连总数推断。
 
-通过 public 只读契约与组合注解声明指标，使用 `MetadataUtils` 统一解析属性、类型、扩展与国际化。`MetricSet` 编译一份共享描述与读取器，读取时传入当前运行对象；不持有目标实例、数值副本、窗口或历史数据。
+通过 public 只读契约与组合注解声明指标，使用 `MetadataUtils` 统一解析属性、类型、扩展与国际化。`MetricSet` 编译一份共享描述与读取器，读取时传入当前运行对象；不持有目标实例、数值副本、窗口或历史数据。`MetricSet.read` 负责有界投影和逐项读取失败隔离；`ObjectMetrics` 与 `MetricSnapshot` 同属 core，供独立引擎和平台运行对象共同复用，平台 MBean 适配仍由 common-component 承担。
 
 ## 声明与读取
 
@@ -140,7 +140,7 @@ MetricRegistration registration = monitor.metrics()
 registration.dispose();
 ```
 
-`Metrics.observe` 是兼容默认方法：旧 count / value / error 实现、NoopMetrics 返回已关闭的共享 unsupported 句柄，不解析注解或保留 target；不能将 unsupported 当成已采样的零值。ProxyMetrics 在注册时获取一次实际 owner 并返回其句柄，关闭不重新查找 lazy owner。支持实现必须自行校验 target、绑定实例代次、保证幂等注销，并复用 MetricSet；core 不提供对象注册表或采样调度。
+`Metrics.observe` 是兼容默认方法：旧 count / value / error 实现、NoopMetrics 返回已关闭的共享 unsupported 句柄，不解析注解或保留 target；不能将 unsupported 当成已采样的零值。ProxyMetrics 在注册时获取一次实际 owner 并返回其句柄，关闭不重新查找 lazy owner。`ObjectMetrics` 提供运行对象局部的注册与采样，复用 MetricSet 并按原注册代次幂等注销；业务 Monitor 可将 observe 接入它，同时保留原 count / value / error 的处理。core 不维护全局对象索引或采样调度。
 
 注册表、业务埋点、JMX、外部导出与前端由所属模块实现。现有 Recorder / ObservationContext 执行观测保持原契约；本能力没有采集 I/O、后台线程、新增 Trace 或平台 MBean。
 
