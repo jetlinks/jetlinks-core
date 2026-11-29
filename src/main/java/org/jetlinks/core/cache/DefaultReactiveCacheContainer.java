@@ -323,7 +323,6 @@ class DefaultReactiveCacheContainer<K, V> implements ReactiveCacheContainer<K, V
         private final SerialFlux<T> updates = new SerialFlux<>();
         private final Sinks.Empty<Void> removed = Sinks.empty();
         private volatile T loaded;
-        private T staged;
         private volatile WeakReference<T> transferred;
         private volatile boolean detached;
         private int pending;
@@ -372,7 +371,6 @@ class DefaultReactiveCacheContainer<K, V> implements ReactiveCacheContainer<K, V
                     if (!obsolete) {
                         main.transferRetirement(value);
                         if (previous != value) {
-                            staged = value;
                             loaded = null;
                             main.forget(previous, owner);
                             main.remember(value, owner);
@@ -395,7 +393,6 @@ class DefaultReactiveCacheContainer<K, V> implements ReactiveCacheContainer<K, V
                             loaded = previous;
                             main.remember(previous, owner);
                         }
-                        staged = null;
                         main.forget(value, owner);
                     }
                 }
@@ -408,7 +405,6 @@ class DefaultReactiveCacheContainer<K, V> implements ReactiveCacheContainer<K, V
                     obsolete = detached;
                     if (!obsolete) loaded = value;
                     else main.forget(value, owner);
-                    staged = null;
                 }
             }
             if (obsolete) {
@@ -442,7 +438,7 @@ class DefaultReactiveCacheContainer<K, V> implements ReactiveCacheContainer<K, V
         private void discard(Object value) {
             boolean owned;
             synchronized (this) {
-                owned = value == loaded || value == staged || transferred != null && value == transferred.get();
+                owned = value == loaded || transferred != null && value == transferred.get();
             }
             if (!owned) main.release(key, value);
         }
