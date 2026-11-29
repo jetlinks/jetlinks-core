@@ -3,6 +3,7 @@ package org.jetlinks.core.utils;
 import org.reactivestreams.Subscription;
 import reactor.core.CoreSubscriber;
 import reactor.core.Disposable;
+import reactor.core.Exceptions;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.FluxOperator;
 import reactor.core.publisher.Mono;
@@ -13,6 +14,8 @@ import reactor.util.context.Context;
 import javax.annotation.Nonnull;
 import java.util.Queue;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicIntegerFieldUpdater;
 import java.util.concurrent.atomic.AtomicReferenceFieldUpdater;
 import java.util.function.Supplier;
@@ -22,6 +25,7 @@ import java.util.concurrent.RejectedExecutionException;
 /**
  * 将多个响应式操作串行订阅；等待区由调用方提供有限队列，不创建执行线程。
  * 操作实际订阅时才入队，取消等待者不影响正在执行的操作，释放时取消所有剩余操作。
+ * 活动操作取消失败时终止队列并结束等待者，不在旧操作停止状态未知时启动后续操作。
  *
  * @since 1.3.3
  */
@@ -110,17 +114,23 @@ public class SerialFlux<T> implements Disposable {
 
     @Override
     public void dispose() {
+        List<Throwable> failures = new ArrayList<>();
+        dispose(new CancellationException("SerialFlux is disposed"), failures);
+        if (!failures.isEmpty()) throw failures.size() == 1 ? Exceptions.propagate(failures.get(0)) : Exceptions.multiple(failures);
+    }
+
+    private void dispose(Throwable cause, List<Throwable> failures) {
         Pending<T> running;
         synchronized (this) {
             disposed = true;
             running = active;
         }
-        if (running != null) running.subscriber.abort();
+        if (running != null) running.subscriber.abort(cause, failures);
         for (;;) {
             Pending<T> pending;
             synchronized (this) { pending = queue.poll(); }
             if (pending == null) break;
-            pending.subscriber.abort();
+            pending.subscriber.abort(cause, failures);
         }
     }
 
@@ -183,12 +193,20 @@ public class SerialFlux<T> implements Disposable {
                 finally { main.finished(Pending.this); }
             }
             @Override public void cancel() {
-                super.cancel();
-                main.finished(Pending.this);
+                try { super.cancel(); }
+                catch (Throwable error) {
+                    Exceptions.throwIfFatal(error);
+                    List<Throwable> failures = new ArrayList<>();
+                    failures.add(error);
+                    main.dispose(error, failures);
+                    throw failures.size() == 1 ? Exceptions.propagate(error) : Exceptions.multiple(failures);
+                } finally { main.finished(Pending.this); }
             }
-            private void abort() {
-                try { onError(new CancellationException("SerialFlux is disposed")); }
-                finally { super.cancel(); }
+            private void abort(Throwable cause, List<Throwable> failures) {
+                try { onError(cause); }
+                catch (Throwable error) { Exceptions.throwIfFatal(error); failures.add(error); }
+                try { super.cancel(); }
+                catch (Throwable error) { Exceptions.throwIfFatal(error); failures.add(error); }
             }
         }
     }
