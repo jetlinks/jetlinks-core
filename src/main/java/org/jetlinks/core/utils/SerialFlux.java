@@ -3,6 +3,7 @@ package org.jetlinks.core.utils;
 import org.reactivestreams.Subscription;
 import reactor.core.CoreSubscriber;
 import reactor.core.Disposable;
+import reactor.core.Exceptions;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.FluxOperator;
 import reactor.core.publisher.Mono;
@@ -11,17 +12,20 @@ import reactor.util.concurrent.Queues;
 import reactor.util.context.Context;
 
 import javax.annotation.Nonnull;
-import java.util.Queue;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Queue;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicIntegerFieldUpdater;
 import java.util.concurrent.atomic.AtomicReferenceFieldUpdater;
 import java.util.function.Supplier;
-import java.util.concurrent.CancellationException;
-import java.util.concurrent.RejectedExecutionException;
 
 /**
  * 将多个响应式操作串行订阅；等待区由调用方提供有限队列，不创建执行线程。
  * 操作实际订阅时才入队，取消等待者不影响正在执行的操作，释放时取消所有剩余操作。
+ * 活动操作取消失败时终止队列并结束等待者，不在旧操作停止状态未知时启动后续操作。
  *
  * @since 1.3.3
  */
@@ -80,7 +84,7 @@ public class SerialFlux<T> implements Disposable {
     private void finished(Pending<T> pending) {
         synchronized (this) {
             if (active == pending) active = null;
-            else {
+            else if (!disposed) {
                 // 调用方的队列可能不支持 remove；只用 poll/offer 保留剩余操作的顺序。
                 for (int remaining = queue.size(); remaining > 0; remaining--) {
                     Pending<T> queued = queue.poll();
@@ -88,7 +92,7 @@ public class SerialFlux<T> implements Disposable {
                 }
             }
         }
-        drain();
+        if (!disposed) drain();
     }
 
     private void drain() {
@@ -110,17 +114,24 @@ public class SerialFlux<T> implements Disposable {
 
     @Override
     public void dispose() {
+        terminate(new CancellationException("SerialFlux is disposed"), new ArrayList<>());
+    }
+
+    private void terminate(Throwable cause, List<Throwable> failures) {
         Pending<T> running;
         synchronized (this) {
             disposed = true;
             running = active;
         }
-        if (running != null) running.subscriber.abort();
+        if (running != null) running.subscriber.abort(cause, failures);
         for (;;) {
             Pending<T> pending;
             synchronized (this) { pending = queue.poll(); }
             if (pending == null) break;
-            pending.subscriber.abort();
+            pending.subscriber.abort(cause, failures);
+        }
+        if (!failures.isEmpty()) {
+            throw failures.size() == 1 ? Exceptions.propagate(failures.get(0)) : Exceptions.multiple(failures);
         }
     }
 
@@ -183,12 +194,19 @@ public class SerialFlux<T> implements Disposable {
                 finally { main.finished(Pending.this); }
             }
             @Override public void cancel() {
-                super.cancel();
-                main.finished(Pending.this);
+                try { super.cancel(); }
+                catch (Throwable error) {
+                    Exceptions.throwIfFatal(error);
+                    List<Throwable> failures = new ArrayList<>();
+                    failures.add(error);
+                    main.terminate(error, failures);
+                } finally { main.finished(Pending.this); }
             }
-            private void abort() {
-                try { onError(new CancellationException("SerialFlux is disposed")); }
-                finally { super.cancel(); }
+            private void abort(Throwable cause, List<Throwable> failures) {
+                try { onError(cause); }
+                catch (Throwable error) { Exceptions.throwIfFatal(error); failures.add(error); }
+                try { super.cancel(); }
+                catch (Throwable error) { Exceptions.throwIfFatal(error); failures.add(error); }
             }
         }
     }

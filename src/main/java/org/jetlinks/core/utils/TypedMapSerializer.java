@@ -12,6 +12,7 @@ import java.io.Externalizable;
 import java.io.ObjectInput;
 import java.io.ObjectOutput;
 import java.io.Serializable;
+import java.io.StreamCorruptedException;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -55,6 +56,9 @@ class TypedMapSerializer implements SerializeUtils.Serializer {
 //            return instance;
         } else if (type == -2) {
             return input.readObject();
+        }
+        if (type < 0 || type >= MapType.VALUES.length) {
+            throw new StreamCorruptedException("Invalid map type: " + type);
         }
         return SerializeUtils.readMap(input, (Function) MapType.VALUES[type].instance);
 

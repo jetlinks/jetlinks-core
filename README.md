@@ -92,6 +92,34 @@ Monitor 执行观测的 API、SPI、兼容边界与验证入口见 [执行观测
 `EnumType.toJson()` 在未声明选项（`elements == null`）时省略 `elements`，显式空列表保留为 `[]`。
 `valueType` 在非 null 时写入，`multi` 始终写入；两者不依赖选项列表，避免配置经过 JSON 或安全序列化后丢失。
 
+# record 对象序列化
+
+默认 record 使用既有 OBJECT 类型码 `0x0e`，由所选对象流编解码；
+具体引用数组不能由原 ARRAY codec 精确恢复组件类型时，也使用 OBJECT。
+组件类型精确的数组继续使用 `0x0c`。原生对象流仍要求接收方具备对应类和后端适配能力；
+JDK 对象流要求 Serializable，FST record 适配属于 common-component。
+不保证任意历史 FST/JDK 版本、字段演进、循环对象图或混合后端互通。
+
+`RecordMetadata` 提供可复用的原始组件读取和规范构造器元信息，不调用自定义访问器，
+具名模块须开放对应包。显式注册到具体类的 serializer 和跨 classloader 安全转换规则保持优先。
+serializer 直接接收调用方的 ObjectInput/ObjectOutput；内部不占用 `0x24/0x25` 扩展码。
+引用数组按当前组件 serializer 选择编码，后续注册的组件 serializer 仍能生效；显式数组 serializer 优先。
+未知且未注册的类型码明确报错，不静默返回 null。
+
+显式调用`convertToSafelySerializable`默认将record按原始组件名和值转换为Map，
+保留null组件且不调用自定义访问器；嵌套组件递归复用已有安全值转换。
+显式Jsonable及`addSafelySerializable`声明保持优先。接收方在知道目标Type的边界
+使用 FastBeanCopier 的完整 ResolvableType 绑定恢复自身 DTO，包括嵌套集合及泛型数组。
+RPC 值转换与公共命令响应转换使用同一完整类型入口；命令显式设置的转换器仍优先。
+此入口依赖包含该转换 API 的 hsweb-core 5.0.3-SNAPSHOT 或 5.0.4-SNAPSHOT 产物，须先发布对应维护线的修复，再构建 Core。同名旧 SNAPSHOT 缓存仍可能缺少该 API，平台应统一管理 Core 与 hsweb 的运行版本。
+Core 1.3.3-SNAPSHOT 同时被平台 2.20 / 2.21 使用，发布前两条平台管理的 hsweb 维护线都须具备此 API；
+仅更新 5.0.3 不能满足仍管理 5.0.4 的平台。
+安全 Map 路径不携带 record 类名，不改变普通对象序列化协议；
+保留的JDK对象和显式安全类型仍按既有codec处理，不承诺任意对象图均无类依赖。
+
+自有容器和字节块读取拒绝负数长度，按实际读取的数据增长，不根据声明长度预分配大内存。
+这不限制合法载荷总量，也不替代原生 FST/JDK 的反序列化安全边界。
+
 # License
 Apache-2.0
 
