@@ -37,6 +37,8 @@ public class DeviceConnectionInfo {
      */
     private ConnectionMetricsInfo metrics;
 
+    private org.jetlinks.core.server.ConnectionRates rates;
+
     public static DeviceConnectionInfo of(ClientConnection connection) {
         DeviceConnectionInfo info = new DeviceConnectionInfo();
         info.setAddress(connection.address() == null ? "unknown" : connection.address().toString());
@@ -44,6 +46,7 @@ public class DeviceConnectionInfo {
         ConnectionMetrics connectionMetrics = connection.metrics();
         if (connectionMetrics != null) {
             info.setMetrics(connectionMetrics.toInfo());
+            info.setRates(connectionMetrics.getRates());
         }
         info.id = connection.id();
         return info;

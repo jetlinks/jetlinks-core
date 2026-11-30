@@ -13,6 +13,9 @@ import org.jetlinks.core.monitor.metrics.*;
  */
 public interface ConnectionMetrics {
 
+    /** Completed recent-window rates, or null when unsupported or not yet initialized. */
+    default ConnectionRates getRates() { return null; }
+
     /**
      * 获取总读取字节数
      *

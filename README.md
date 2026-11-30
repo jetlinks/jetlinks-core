@@ -37,6 +37,8 @@ Monitor 执行观测的 API、SPI、兼容边界与验证入口见 [执行观测
 确认耗时仅汇总支持确认的连接，平均值按样本数加权；P95 合并固定桶后求估计值，缺少完整分布时为空。
 分布采样起点不同则不提供统一起点；多个有确认样本的快照无法判断全局最近一次确认，`ackLastDuration` 为空。
 `ConnectionMetricsInfo.aggregate` 支持连接及会话分层汇总，单次遍历，不修改源快照，默认不创建直方图。
+
+`ConnectionMetrics.getRates()` 可选提供事件驱动的近期通信速率，`DeviceConnectionInfo.rates` 随连接快照返回；窗口及未就绪语义见 [对象指标与属性元数据](docs/metrics.md)。
 该操作只读取内存快照，不增加 I/O、后台任务、追踪 span 或 MBean。
 
 `DeviceSessionManager.getDeviceSessionSnapshot(deviceId)` 为需要读取完整性的调用方提供 `DeviceSessionReadResult`：

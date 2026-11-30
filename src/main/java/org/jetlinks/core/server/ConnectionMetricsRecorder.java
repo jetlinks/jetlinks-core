@@ -1,6 +1,7 @@
 package org.jetlinks.core.server;
 
 import org.jetlinks.core.monitor.metrics.DurationSummary;
+import org.jetlinks.core.monitor.metrics.RecentRateMeter;
 import reactor.core.publisher.Mono;
 
 import java.util.concurrent.atomic.AtomicLongFieldUpdater;
@@ -26,22 +27,28 @@ public class ConnectionMetricsRecorder implements ConnectionMetrics {
     private volatile long attempts, connectFailures, connections, active, requestErrors, timeouts;
     private volatile long connectTime, lastCommTime;
     private final DurationSummary acknowledgements = new DurationSummary();
+    private final RecentRateMeter rates;
+
+    public ConnectionMetricsRecorder() { this(new RecentRateMeter(3)); }
+    ConnectionMetricsRecorder(RecentRateMeter rates) { this.rates = rates; }
 
     private static AtomicLongFieldUpdater<ConnectionMetricsRecorder> updater(String name) {
         return AtomicLongFieldUpdater.newUpdater(ConnectionMetricsRecorder.class, name);
     }
 
     public void received(long bytes) {
+        rates.mark(0, bytes);
         READ.addAndGet(this, bytes);
         lastCommTime = System.currentTimeMillis();
     }
 
     public void sent(long bytes) {
+        rates.mark(1, bytes);
         WRITE.addAndGet(this, bytes);
         lastCommTime = System.currentTimeMillis();
     }
 
-    public void messageReceived() { MESSAGES.incrementAndGet(this); }
+    public void messageReceived() { MESSAGES.incrementAndGet(this); rates.mark(2, 1); }
     public void messageDropped() { DROPPED.incrementAndGet(this); }
     public void transportError() { ERRORS.incrementAndGet(this); }
     public void connecting() { ATTEMPTS.incrementAndGet(this); }
@@ -79,6 +86,7 @@ public class ConnectionMetricsRecorder implements ConnectionMetrics {
     }
 
     @Override public long getReadBytes() { return readBytes; }
+    @Override public ConnectionRates getRates() { return ConnectionRates.from(rates.snapshot(), getConnectTime()); }
     @Override public long getWrittenBytes() { return writtenBytes; }
     @Override public long getConnectTime() { return connectTime; }
     @Override public long getLastCommTime() { return lastCommTime; }

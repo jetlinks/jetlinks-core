@@ -59,6 +59,10 @@ public interface WorkerMetrics {
 
 ## 内置统计的自描述契约
 
+`RecentRateMeter` 复用平台近期通信窗口的十个完整 100ms 桶，按固定业务维度记录实际增量，读取同一完整一秒的每秒速率。固定槽位按代次复用，迟到写入不能污染新代次；热路径不保存报文、不逐事件分配历史，也不启动定时器或由读取者建立基线。`mark(dimension, amount)` 支持非负批量增量；首次完整窗口前 `ready=false`，占位零不可当作真实观测。读取含截止时间、窗口长度及单调窗口序号；空闲窗口自然返回真实零，节点通信监控共享同一实现并保留其关闭快照语义。
+
+连接通过可选 `ConnectionMetrics.getRates()` 返回 `ConnectionRates`，包含 receive/send 字节每秒、messages 消息每秒、sampledAt 截止时间及 windowMillis 窗口长度。`ConnectionMetricsRecorder` 与传输 `ConnectionOperationMetrics` 在实际回调记录，未支持或窗口尚未完整时返回 null；窗口跨越最近连接建立时间时同样不提供速率，避免重连混入旧连接活动。`DeviceConnectionInfo.rates` 携带该结果，现有累计字段不受影响。汇总要求来源完整、数值有限且非负、窗口长度相同并有时间重叠；旧连接实现通过默认方法保留可选能力为空。既有 `RateMeter` 的生命周期平均和 EWMA 口径保持不变。
+
 内置算法和业务指标使用同一套 `MetricSet` / `MetadataUtils`，不另建描述模型或注册表。
 直接读取 `RateMeter`、`DurationSummary` 的定义可发现接口继承的注解；需要稳定的关联值时先取一次快照，
 再用契约读取该快照，不对每个字段重复执行 `snapshot()`。
