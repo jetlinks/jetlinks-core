@@ -84,7 +84,7 @@ for (org.jetlinks.core.monitor.metrics.Metric metric : definition.getMetrics()) 
 常用语义通过组合注解复用，`@Metric` 无需增加大量参数：
 
 - `@Statistic`：`statistic` 声明 count/total/mean/last/maximum/rate/distribution；`scope` 声明 lifetime、exponential 或 fixedWindow。可选 `sampleCountProperty` 指向样本数，零表示没有样本。
-- `@Role(MetricRole.output)`：`role` 声明 input/output/execution/pending/failure 测量角色，与 Counter、Gauge、Duration 等组合，不声明时不输出 role。角色与 kind、statistic、semantic 正交，例如执行耗时为 execution + duration；failure 可用于累计错误或布尔失败状态，本身不表示当前故障。发出、待处理等观测边界仍以指标契约为准。
+- 独立限定注解和数值、统计注解组合：`@Direction` 声明 input/output，`@Activity` 声明 execution，`@Population` 声明 outstanding/waiting/running/active，`@Outcome` 声明 success/failure/cancelled，`@Disposition` 声明 accepted/rejected/dropped/filtered，`@Attempt` 声明 retry，`@Reason` 声明 timeout，`@ResourceAspect` 声明 usage/capacity/limit/remaining。各注解必填的枚举来自同名 Metric 前缀类型，不声明则不输出该维度，不使用 none/unknown 默认值。
 - `@Rate` / `@EwmaRate`：`perSeconds=1`；`aggregation` 区分 mean 与 ewma。EWMA 还声明 `timeConstantSeconds` 和 `tickSeconds`，不能据“1分钟”推断精确滚动平均。
 - `@TotalDuration`：counter + duration + total，默认秒，和单次耗时的 gauge 区分。
 - `@WindowMaximum`：fixedWindow + maximum，关联 `availableProperty`、`windowStartProperty`、`windowEndProperty`。起止值来自本次快照，区间为前闭后开，不在类级元数据中写死一小时或一天。
@@ -116,9 +116,21 @@ for (org.jetlinks.core.monitor.metrics.Metric metric : definition.getMetrics()) 
 
 现有 `parseType` 继续按字段扫描；Field 与 Method 共用类型、Schema、扩展及文案构造能力，`CommandMetadataResolver` 保留命令输入选择与旧命名规则，委托公共方法入口。嵌套对象、数组与枚举仍使用现有类型体系。现有命令和字段解析的当前语言行为不变，不把其结果直接当成中立模板全局缓存。
 
-接口方法的继承由 Spring 合并注解处理，不能依赖 Java `@Inherited`。解析保留声明层级：普通扩展优先最近声明，局部严格规则可拒绝继承冲突；`ExpandsMerge.with` 从当前对象规则派生局部规则，不更改全局策略。MetricSet 的严格规则仅增加 metric 命名空间，并保留其他已有扩展规则。子契约可补充未声明的 role，已声明的不同 role 会作为测量契约冲突拒绝。
+接口方法的继承由 Spring 合并注解处理，不能依赖 Java `@Inherited`。解析保留声明层级：普通扩展优先最近声明，局部严格规则可拒绝继承冲突；`ExpandsMerge.with` 从当前对象规则派生局部规则，不更改全局策略。MetricSet 的严格规则仅增加 metric 命名空间，并保留其他已有扩展规则。子契约可补充未声明的独立维度，已声明的同一维度不同值作为测量契约冲突拒绝。枚举别名需同时沿用 `@AliasFor` 和 `@Attr` 的映射，避免把 Java 枚举对象写入协议。外部 JSON 中未知词项和扩展保留，不在传输、本地化和展示层反复转换为枚举。
 
-普通指标图标由消费者按 semantic（时长/时刻）、role、statistic/kind 推导；`Presentation.icon` 只作显式覆盖，未知标识继续默认推导。具体字体、glyph 与展示库路径不进入指标声明。`Presentation.primary / hideWhenZero / attention` 保持展示策略职责，不能从 failure 角色或累计错误推断当前故障。
+普通指标图标由消费者按 semantic（时长/时刻）、独立限定及 statistic/kind 推导；`Presentation.icon` 只作显式覆盖，未知标识继续默认推导。具体字体、glyph 与展示库路径不进入指标声明。`Presentation.primary / hideWhenZero / attention` 保持展示策略职责，不能从 failure 限定或累计错误推断当前故障。
+
+### 独立限定的含义与消费边界
+
+输出失败可以同时声明 `@Direction(MetricDirection.output)` 和 `@Outcome(MetricOutcome.failure)`，不用在一个单值分类中丢失其中一项；重试和结果也可以并存。限定描述被测属性/计量集合，不是对运行实例当前状态的断言。布尔故障谓词仍须读取实际值，不能把 false、缺测或读取失败映射为失败事实。
+
+population 不构成全局互斥状态机。未完成请求可包含等待与运行，纯排队需明确 waiting；active 连接表示其契约中已建立未关闭的资源。失败保留队列计量的是待后续处理的消息，不能仅凭名称声明为逻辑消息的最终失败结果。timeout 是原因限定，是否计入失败由具体来源确定。
+
+资源的 usage、capacity、limit、remaining 不能仅按字段名或单位推断。物理总量、策略上限和告警阈值不同，剩余量也不隐含等于总量减用量。使用比例、成功率和命中率即使单位相同，仍是不同被测属性。
+
+组合筛选只匹配来源明确声明的限定；缺少 outcome 不代表成功或任意结果。选择总体吞吐时不能把带 outcome/disposition/attempt 子集限定的速率当成总体。不同计量边界、样本集合和统计范围不自动可加和，不根据 failure 与 timeout 等词项生成合计或比例。
+
+平台的观测数据、测量活动、属性定义、结果和来源身份继续沿现有 SemanticType/PropertySemanticRole 区分，不自动等同于 SOSA/PROV 类型，也不由元数据虚构活动、全局身份或因果关系。
 
 ## 国际化
 

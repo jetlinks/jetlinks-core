@@ -2,15 +2,15 @@ package org.jetlinks.core.annotation.metric;
 
 import org.jetlinks.core.annotation.Attr;
 import org.jetlinks.core.annotation.Expands;
-import org.jetlinks.core.monitor.metrics.MetricRole;
+import org.jetlinks.core.monitor.metrics.MetricOutcome;
 
 import java.lang.annotation.*;
 
 import static java.lang.annotation.ElementType.*;
 
 /**
- * 补充指标的测量角色，与 Counter、Gauge、Duration 等组合使用。
- * 仅声明元数据，不改变采样、聚合或故障判定。
+ * 被计量对象或事件的结果筛选条件，不是对当前对象的状态断言。
+ * 与 Counter、Gauge 等组合使用；不声明此注解表示该维度未知或不适用。
  *
  * @since 1.3.3
  */
@@ -18,7 +18,7 @@ import static java.lang.annotation.ElementType.*;
 @Target({METHOD, FIELD, ANNOTATION_TYPE})
 @Retention(RetentionPolicy.RUNTIME)
 @Expands(key = "metric")
-public @interface Role {
-    @Attr(key = "role")
-    MetricRole value();
+public @interface Outcome {
+    @Attr(key = "outcome")
+    MetricOutcome value();
 }

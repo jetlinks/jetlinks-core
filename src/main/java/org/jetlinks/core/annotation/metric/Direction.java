@@ -1,0 +1,24 @@
+package org.jetlinks.core.annotation.metric;
+
+import org.jetlinks.core.annotation.Attr;
+import org.jetlinks.core.annotation.Expands;
+import org.jetlinks.core.monitor.metrics.MetricDirection;
+
+import java.lang.annotation.*;
+
+import static java.lang.annotation.ElementType.*;
+
+/**
+ * 相对于来源声明的处理边界的流向。
+ * 与 Counter、Gauge 等组合使用；不声明此注解表示该维度未知或不适用。
+ *
+ * @since 1.3.3
+ */
+@Documented
+@Target({METHOD, FIELD, ANNOTATION_TYPE})
+@Retention(RetentionPolicy.RUNTIME)
+@Expands(key = "metric")
+public @interface Direction {
+    @Attr(key = "direction")
+    MetricDirection value();
+}
