@@ -1,10 +1,8 @@
 package org.jetlinks.core.server;
 
 import io.swagger.v3.oas.annotations.media.Schema;
-import org.jetlinks.core.annotation.metric.Counter;
-import org.jetlinks.core.annotation.metric.Duration;
-import org.jetlinks.core.annotation.metric.Gauge;
-import org.jetlinks.core.annotation.metric.Timestamp;
+import org.jetlinks.core.annotation.metric.*;
+import org.jetlinks.core.monitor.metrics.*;
 
 /**
  * 连接度量指标。保留流量、背压、通信失败和对端确认耗时；速率、错误率及评分由采样方计算。
@@ -20,7 +18,7 @@ public interface ConnectionMetrics {
      *
      * @return 总读取字节数
      */
-    @Counter(unit = "B")
+    @Counter(unit = "B") @Direction(MetricDirection.input)
     @Schema(title = "接收字节", description = "当前观测实例累计接收的传输字节，不代表网卡物理流量")
     long getReadBytes();
 
@@ -29,7 +27,7 @@ public interface ConnectionMetrics {
      *
      * @return 总发送字节数
      */
-    @Counter(unit = "B")
+    @Counter(unit = "B") @Direction(MetricDirection.output)
     @Schema(title = "发送字节", description = "当前观测实例累计提交给传输层的字节，不代表对端已处理")
     long getWrittenBytes();
 
@@ -57,6 +55,7 @@ public interface ConnectionMetrics {
      * @return 总消息数
      */
     @Counter
+    @Direction(MetricDirection.input)
     @Schema(title = "接收消息", description = "累计完成解码的协议消息数量，TCP读取块不作为消息")
     long getTotalMessages();
 
@@ -66,6 +65,7 @@ public interface ConnectionMetrics {
      * @return 待处理消息数
      */
     @Gauge
+    @Population(MetricPopulation.outstanding)
     @Schema(title = "待完成请求", description = "已经提交但尚未结束的请求，包括传输等待及等待对端响应")
     long getPendingMessages();
 
@@ -75,11 +75,13 @@ public interface ConnectionMetrics {
      * @return 已丢弃消息数
      */
     @Counter
+    @Disposition(MetricDisposition.dropped)
     @Schema(title = "丢弃消息", description = "传输或协议层明确丢弃的消息，不包含平台清洗忽略")
     long getDroppedMessages();
 
     /** 当前已成功建立且尚未关闭的物理连接数，未支持时为空。 */
     @Gauge
+    @Population(MetricPopulation.active)
     @Schema(title = "活动连接", description = "当前观测资源所属的活动物理连接数，未支持时为空")
     default Long getActiveConnections() { return null; }
 
@@ -90,11 +92,13 @@ public interface ConnectionMetrics {
 
     /** 当前观测实例累计失败的物理建连次数，未支持时为空。 */
     @Counter
+    @Outcome(MetricOutcome.failure)
     @Schema(title = "连接失败", description = "累计物理建连失败数，未支持时为空")
     default Long getConnectFailures() { return null; }
 
     /** 接收解码错误累计，未支持时为空。 */
     @Counter
+    @Direction(MetricDirection.input) @Outcome(MetricOutcome.failure)
     @Schema(title = "解码失败", description = "传输接收后的协议解码失败累计，未支持时为空")
     default Long getReadErrors() { return null; }
 
@@ -105,21 +109,25 @@ public interface ConnectionMetrics {
 
     /** 本地传输写入成功次数，不代表设备执行成功。 */
     @Counter
+    @Direction(MetricDirection.output) @Outcome(MetricOutcome.success)
     @Schema(title = "写入成功", description = "本地传输写入成功累计，不代表设备业务执行成功")
     default Long getWriteSuccesses() { return null; }
 
     /** 本地传输写入失败次数。 */
     @Counter
+    @Direction(MetricDirection.output) @Outcome(MetricOutcome.failure)
     @Schema(title = "写入失败", description = "本地传输写入失败累计，未支持时为空")
     default Long getWriteErrors() { return null; }
 
     /** 等待对端确认超时次数。 */
     @Counter
+    @Outcome(MetricOutcome.failure) @Reason(MetricReason.timeout)
     @Schema(title = "响应超时", description = "已经提交的通信请求等待对端响应超时次数")
     default Long getAckTimeouts() { return null; }
 
     /** 协议请求失败累计，包括确认超时或拒绝；无请求确认语义时为空。 */
     @Counter
+    @Outcome(MetricOutcome.failure)
     @Schema(title = "请求失败", description = "通信请求失败累计，包含响应超时及协议异常，与传输错误可能重叠")
     default Long getRequestErrors() { return null; }
 

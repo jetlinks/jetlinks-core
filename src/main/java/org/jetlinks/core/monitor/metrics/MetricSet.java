@@ -39,8 +39,11 @@ public final class MetricSet {
             throw invalid(contract.getName());
         }
         ExpandsMerge same = ExpandsMerge.requireEqual(Objects::deepEquals, () -> invalid("metric"));
-        ExpandsMerge rules = ExpandsMerges.defaultStrategy().with("metric", ExpandsMerge.object(Map.of(
-            "kind", same, "unit", same, "semantic", same)));
+        ExpandsMerge rules = ExpandsMerges.defaultStrategy().with("metric", ExpandsMerge.object(Map.ofEntries(
+            Map.entry("kind", same), Map.entry("unit", same), Map.entry("semantic", same),
+            Map.entry("direction", same), Map.entry("activity", same), Map.entry("population", same),
+            Map.entry("outcome", same), Map.entry("disposition", same), Map.entry("attempt", same),
+            Map.entry("reason", same), Map.entry("resourceAspect", same))));
         List<Metric> parsed = new ArrayList<>();
         for (Map.Entry<Method, PropertyMetadata> entry : MetadataUtils
             .parseReadOnlyProperties(ResolvableType.forClass(contract), rules).entrySet()) {
