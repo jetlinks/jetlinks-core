@@ -118,6 +118,8 @@ for (org.jetlinks.core.monitor.metrics.Metric metric : definition.getMetrics()) 
 
 接口方法的继承由 Spring 合并注解处理，不能依赖 Java `@Inherited`。解析保留声明层级：普通扩展优先最近声明，局部严格规则可拒绝继承冲突；`ExpandsMerge.with` 从当前对象规则派生局部规则，不更改全局策略。MetricSet 的严格规则仅增加 metric 命名空间，并保留其他已有扩展规则。子契约可补充未声明的独立维度，已声明的同一维度不同值作为测量契约冲突拒绝。枚举别名需同时沿用 `@AliasFor` 和 `@Attr` 的映射，避免把 Java 枚举对象写入协议。外部 JSON 中未知词项和扩展保留，不在传输、本地化和展示层反复转换为枚举。
 
+普通字段和方法的元数据解析也通过默认 SPI 按 metric 子键合并组合声明，避免可用性关联覆盖流向或资源限定；严格的同维冲突校验仍由 MetricSet 负责。
+
 普通指标图标由消费者按 semantic（时长/时刻）、独立限定及 statistic/kind 推导；`Presentation.icon` 只作显式覆盖，未知标识继续默认推导。具体字体、glyph 与展示库路径不进入指标声明。`Presentation.primary / hideWhenZero / attention` 保持展示策略职责，不能从 failure 限定或累计错误推断当前故障。
 
 ### 独立限定的含义与消费边界

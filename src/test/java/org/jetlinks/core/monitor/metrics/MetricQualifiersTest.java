@@ -1,13 +1,16 @@
 package org.jetlinks.core.monitor.metrics;
 
 import com.alibaba.fastjson.JSON;
+import io.swagger.v3.oas.annotations.media.Schema;
 import org.hswebframework.web.exception.I18nSupportException;
 import org.jetlinks.core.annotation.Attr;
 import org.jetlinks.core.annotation.Expands;
 import org.jetlinks.core.annotation.metric.*;
 import org.jetlinks.core.metadata.types.ObjectType;
+import org.jetlinks.core.utils.MetadataUtils;
 import org.junit.Test;
 import org.springframework.core.annotation.AliasFor;
+import org.springframework.core.ResolvableType;
 
 import java.lang.annotation.*;
 import java.util.Map;
@@ -16,6 +19,22 @@ import static java.lang.annotation.ElementType.*;
 import static org.junit.Assert.*;
 
 public class MetricQualifiersTest {
+    @Test
+    public void ordinaryFieldMetadataAlsoCombinesIndependentDeclarations() {
+        var metadata = (ObjectType) MetadataUtils.parseType(ResolvableType.forClass(FieldValues.class));
+        var metric = metric(metadata, "outputFailures");
+        assertEquals("output", metric.get("direction"));
+        assertEquals("failure", metric.get("outcome"));
+        assertEquals("counter", metric.get("kind"));
+        assertEquals("vendor:stage", metric.get("vendorBoundary"));
+    }
+
+    public static class FieldValues {
+        @Schema @Counter @Direction(MetricDirection.output) @Outcome(MetricOutcome.failure)
+        @Expands(key = "metric", value = @Attr(key = "vendorBoundary", value = "vendor:stage"))
+        public long outputFailures;
+    }
+
     @Test
     public void outputFailuresKeepBothDimensionsAndStableStringsAcrossJson() {
         var metric = metric(MetricSet.of(Values.class).getMetadata(), "outputFailures");

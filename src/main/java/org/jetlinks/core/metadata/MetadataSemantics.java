@@ -104,7 +104,9 @@ public final class MetadataSemantics {
     public static final class MergeProvider implements ExpandsMergeProvider {
         @Override
         public Map<String, ExpandsMerge> getRules() {
-            return mergeRules;
+            Map<String, ExpandsMerge> rules = new LinkedHashMap<>(mergeRules);
+            rules.put("metric", ExpandsMerge.object(Map.of()));
+            return rules;
         }
     }
 
