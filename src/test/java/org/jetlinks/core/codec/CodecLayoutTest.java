@@ -13,6 +13,93 @@ import static org.junit.Assert.*;
 public class CodecLayoutTest {
 
     @Test
+    public void encodedElementsMustMatchTheirDeclaredWidth() {
+        for (int written : new int[]{0, 1, 4}) {
+            Codec<Short> element = new org.jetlinks.core.codec.internal.Int16() {
+                @Override
+                public ByteBuf encode(Short value, ByteBuf buffer) {
+                    return buffer.writeZero(written);
+                }
+            };
+            ByteBuf buffer = Unpooled.buffer();
+            try {
+                try {
+                    new ArrayCodec<>(element).encode(new Short[]{1, 2}, buffer);
+                    fail("incorrect element width must not produce a truncated or shifted wire array");
+                } catch (IllegalArgumentException expected) {
+                    assertTrue(expected.getMessage().contains("index 0"));
+                }
+            } finally {
+                buffer.release();
+            }
+        }
+    }
+
+    @Test
+    public void variableEncodedElementsCannotSilentlyDisappear() {
+        ByteBuf buffer = Unpooled.buffer();
+        try {
+            try {
+                new ArrayCodec<>(new org.jetlinks.core.codec.internal.AsciiCodec()).encode(new String[]{"A", ""}, buffer);
+                fail("an unframed empty element cannot be recovered from the wire array");
+            } catch (IllegalArgumentException expected) {
+                assertTrue(expected.getMessage().contains("index 1"));
+            }
+        } finally {
+            buffer.release();
+        }
+    }
+
+    @Test
+    public void fixedElementDecoderMustConsumeItsDeclaredWidth() {
+        for (int consumed : new int[]{0, 1, 4}) {
+            Codec<Short> element = new org.jetlinks.core.codec.internal.Int16() {
+                @Override
+                public Short decode(ByteBuf payload) {
+                    short value = payload.getShort(payload.readerIndex());
+                    payload.skipBytes(consumed);
+                    return value;
+                }
+            };
+            ByteBuf buffer = Unpooled.wrappedBuffer(new byte[]{0x12, 0x34, 0x56, 0x78});
+            try {
+                try {
+                    new ArrayCodec<>(element).decode(buffer);
+                    fail("incorrect element consumption must not publish repeated or skipped array values");
+                } catch (IllegalArgumentException expected) {
+                    assertTrue(expected.getMessage().contains(element.getId()));
+                    assertEquals(1, buffer.refCnt());
+                }
+            } finally {
+                buffer.release();
+            }
+        }
+    }
+
+    @Test
+    public void variableElementDecoderMustMakeProgress() {
+        Codec<String> peeking = new org.jetlinks.core.codec.internal.AsciiCodec() {
+            @Override
+            public String decode(ByteBuf payload) {
+                return payload.toString(StandardCharsets.US_ASCII);
+            }
+        };
+        ByteBuf buffer = Unpooled.wrappedBuffer(new byte[]{'A'});
+        try {
+            try {
+                new ArrayCodec<>(peeking).decode(buffer);
+                fail("non-consuming element decoder must fail before growing the result array");
+            } catch (IllegalArgumentException expected) {
+                assertTrue(expected.getMessage().contains(peeking.getId()));
+                assertEquals(0, buffer.readerIndex());
+                assertEquals(1, buffer.refCnt());
+            }
+        } finally {
+            buffer.release();
+        }
+    }
+
+    @Test
     public void scalarReorderingDoesNotIncludeFollowingFields() {
         for (boolean direct : new boolean[]{false, true}) {
             ByteBuf buffer = direct ? Unpooled.directBuffer() : Unpooled.buffer();
@@ -78,6 +165,13 @@ public class CodecLayoutTest {
             }
         };
         Codec<String[]> array = new ArrayCodec<>(framed);
+        ByteBuf encoded = Unpooled.buffer();
+        try {
+            array.encode(new String[]{"", "BC"}, encoded);
+            assertArrayEquals(new String[]{"", "BC"}, array.decode(encoded));
+        } finally {
+            encoded.release();
+        }
         byte[] bytes = {1, 'A', 2, 'B', 'C'};
         rejects(array, ByteLayout.LITTLE_ENDIAN, bytes);
         rejects(array, ByteLayout.BA, bytes);
