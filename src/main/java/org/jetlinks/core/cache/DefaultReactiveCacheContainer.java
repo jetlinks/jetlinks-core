@@ -345,6 +345,7 @@ class DefaultReactiveCacheContainer<K, V> implements ReactiveCacheContainer<K, V
                 if (onlyIfAbsent && (loaded != null || pending != 0)) return ref();
                 if (pending++ == 0) idle = Sinks.empty();
             }
+            Object handoff = new Object();
             Mono<T> work = Mono.defer(() -> {
                     if (detached) return Mono.empty();
                     main.retryRetired(key, null);
@@ -352,9 +353,14 @@ class DefaultReactiveCacheContainer<K, V> implements ReactiveCacheContainer<K, V
                     T previous = loaded;
                     return onlyIfAbsent && previous != null ? Mono.just(previous) : compute.apply(previous);
                 })
-                .flatMap(this::replace)
+                // Only loader results cross the ownership boundary; borrowed intermediates stay with their owner.
+                .map(value -> new LoadResult<>(handoff, value))
+                .flatMap(result -> replace(result.value))
                 .takeUntilOther(removed.asMono())
-                .doOnDiscard(Disposable.class, this::discard)
+                .doOnDiscard(LoadResult.class, result -> {
+                    // Nested cache loads inherit hooks; each load handles only its own handoff.
+                    if (result.handoff == handoff) discard(result.value);
+                })
                 .contextWrite(Context.of(context).put(Loading.class, new Loading(this, context.getOrDefault(Loading.class, null))));
             return updates.join(work).doOnEach(signal -> {
                 if (signal.isOnComplete() || signal.isOnError()) finished(signal.getThrowable());
@@ -483,6 +489,17 @@ class DefaultReactiveCacheContainer<K, V> implements ReactiveCacheContainer<K, V
                 }
                 return waiting.then(Mono.defer(() -> detached ? Mono.empty() : Mono.justOrEmpty(loaded)));
             });
+        }
+    }
+
+    /** Tags emitted results without exposing cleanup hooks to the loader's intermediate resources. */
+    private static final class LoadResult<T> {
+        private final Object handoff;
+        private final T value;
+
+        private LoadResult(Object handoff, T value) {
+            this.handoff = handoff;
+            this.value = value;
         }
     }
 }

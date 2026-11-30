@@ -50,7 +50,9 @@ public class ReactiveCacheOwnershipTest {
     public void lateResultsCannotReplaceANewerEntryAndAreDisposed() {
         ReactiveCacheContainer<String, Resource> cache = ReactiveCacheContainer.create();
         AtomicReference<MonoSink<Resource>> source = new AtomicReference<>();
-        cache.compute("entry", (key, old) -> Mono.<Resource>create(source::set)).subscribe();
+        // MonoSink drops a post-cancellation signal before emitting it to its subscriber.
+        cache.compute("entry", (key, old) -> Mono.<Resource>create(source::set)
+            .doOnDiscard(Resource.class, Resource::dispose)).subscribe();
         cache.take("entry");
         Resource replacement = new Resource();
         cache.put("entry", replacement);
@@ -81,7 +83,7 @@ public class ReactiveCacheOwnershipTest {
         AtomicReference<MonoSink<Resource>> replacement = new AtomicReference<>();
         cache.compute("entry", (key, old) -> {
             assertSame(original, old);
-            return Mono.<Resource>create(replacement::set);
+            return Mono.<Resource>create(replacement::set).doOnDiscard(Resource.class, Resource::dispose);
         }).subscribe();
         assertSame(original, cache.take("entry"));
         assertEquals(0, original.disposals.get());
