@@ -31,6 +31,45 @@ import static org.junit.Assert.*;
 
 public class InMemoryRecorderTest {
 
+    @Test
+    public void shouldPreserveRelativeStartsAndIncludeElapsedTimeOfRunningActions() {
+        try (InMemoryRecorder recorder = recorder()) {
+            ActionRecorder<Object> pending = recorder.action("pending");
+            ActionRecorder<Object> parent = recorder.action("parent").start(Context.empty());
+            ActionRecorder<Object> child = parent.child("child").start(Context.empty());
+            var running = recorder.snapshot().actions();
+            assertNull(running.get(0).startOffsetNanos());
+            assertEquals(0, running.get(0).useNanos());
+            assertTrue(running.get(1).startOffsetNanos() >= 0);
+            assertTrue(running.get(2).startOffsetNanos() >= running.get(1).startOffsetNanos());
+            assertTrue(running.get(1).useNanos() >= running.get(2).useNanos());
+            child.complete(); parent.complete(); pending.cancel();
+            var completed = recorder.snapshot().actions();
+            assertEquals(running.get(1).startOffsetNanos(), completed.get(1).startOffsetNanos());
+            assertEquals(running.get(2).startOffsetNanos(), completed.get(2).startOffsetNanos());
+            assertTrue(completed.get(1).useNanos() >= running.get(1).useNanos());
+            assertTrue(completed.get(2).useNanos() >= running.get(2).useNanos());
+            assertNull(completed.get(0).startOffsetNanos());
+        }
+    }
+
+    @Test
+    public void shouldPreserveLegacySnapshotConstructionAndJsonRelativeStarts() throws Exception {
+        var legacy = new InMemoryRecorder.ActionSnapshot(0, -1, "legacy", InMemoryRecorder.Status.completed,
+            100, 10, Map.of(), Map.of(), null, null);
+        assertNull(legacy.startOffsetNanos());
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        assertEquals(legacy, mapper.readValue("{\"id\":0,\"parentId\":-1,\"action\":\"legacy\","
+            + "\"status\":\"completed\",\"timestamp\":100,\"useNanos\":10,\"tags\":{},\"attributes\":{}}",
+            InMemoryRecorder.ActionSnapshot.class));
+        var timed = new InMemoryRecorder.ActionSnapshot(1, 0, "timed", InMemoryRecorder.Status.completed,
+            100, 10, Map.of(), Map.of(), null, null, 5L);
+        for (var snapshot : List.of(legacy, timed)) {
+            assertEquals(snapshot, mapper.readValue(mapper.writeValueAsBytes(snapshot),
+                InMemoryRecorder.ActionSnapshot.class));
+        }
+    }
+
     private static final Key<Integer> INPUT = Key.intKey("input");
     private static final Key<Integer> OUTPUT = Key.intKey("output");
 

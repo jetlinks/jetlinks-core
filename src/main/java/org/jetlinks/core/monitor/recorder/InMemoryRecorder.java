@@ -47,6 +47,7 @@ public final class InMemoryRecorder implements Recorder, AutoCloseable {
 
     private final Selection selection;
     private final MemoryAction<?>[] actions;
+    private final long originNanos = System.nanoTime();
     private volatile int size;
     private volatile int flags;
 
@@ -118,14 +119,16 @@ public final class InMemoryRecorder implements Recorder, AutoCloseable {
      */
     public Snapshot snapshot() {
         List<ActionSnapshot> result = new ArrayList<>();
+        long now = System.nanoTime();
         for (int i = 0, count = size; i < count; i++) {
             MemoryAction<?> action = (MemoryAction<?>) ACTIONS.getVolatile(actions, i);
             if (action == null) continue;
             Frame frame = action.frame;
             if (frame == Frame.DISCARDED) continue;
             result.add(new ActionSnapshot(action.id, action.parentId, action.name, frame.status,
-                frame.timestamp, frame.useNanos, fields(selection.tags, frame.values),
-                fields(selection.attributes, frame.values), frame.errorType, frame.errorMessage));
+                frame.timestamp, frame.status == Status.running ? Math.max(0, now - frame.startNanos) : frame.useNanos,
+                fields(selection.tags, frame.values), fields(selection.attributes, frame.values),
+                frame.errorType, frame.errorMessage, frame.timestamp == 0 ? null : frame.startNanos - originNanos));
         }
         return new Snapshot(result, (flags & TRUNCATED) != 0);
     }
@@ -178,10 +181,20 @@ public final class InMemoryRecorder implements Recorder, AutoCloseable {
         public Snapshot { actions = List.copyOf(actions); }
     }
 
-    /** 不持有原操作、上下文或 Throwable；元数据沿用来源的不可变摘要引用。 */
+    /**
+     * 不持有原操作、上下文或 Throwable；元数据沿用来源的不可变摘要引用。
+     * startOffsetNanos 是相对本次记录创建时刻的单调时钟偏移，未启动或旧快照为 null。
+     * 不同记录器的偏移不可直接比较。
+     */
     public record ActionSnapshot(int id, int parentId, String action, Status status, long timestamp,
                                  long useNanos, Map<String, Object> tags, Map<String, Object> attributes,
-                                 String errorType, String errorMessage) { }
+                                 String errorType, String errorMessage, Long startOffsetNanos) {
+        public ActionSnapshot(int id, int parentId, String action, Status status, long timestamp,
+                              long useNanos, Map<String, Object> tags, Map<String, Object> attributes,
+                              String errorType, String errorMessage) {
+            this(id, parentId, action, status, timestamp, useNanos, tags, attributes, errorType, errorMessage, null);
+        }
+    }
 
     private record Selection(Map<String, Integer> tags, Map<String, Integer> attributes, int maxActions) {
         int fields() { return tags.size() + attributes.size(); }
@@ -329,7 +342,7 @@ public final class InMemoryRecorder implements Recorder, AutoCloseable {
                 previous = frame;
                 if (closed() || previous.ended()) return this;
             } while (!FRAME.compareAndSet(this, previous, new Frame(previous.values, status, previous.timestamp,
-                0, previous.status == Status.running ? System.nanoTime() - previous.startNanos : 0,
+                previous.startNanos, previous.status == Status.running ? System.nanoTime() - previous.startNanos : 0,
                 error == null ? null : error.getClass().getName(), message)));
             return this;
         }

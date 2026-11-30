@@ -3,6 +3,7 @@ package org.jetlinks.core.codec.internal.arrays;
 import io.netty.buffer.ByteBuf;
 import lombok.SneakyThrows;
 import org.jetlinks.core.codec.Codec;
+import org.jetlinks.core.codec.layout.ByteLayout;
 
 import javax.annotation.Nonnull;
 import java.lang.reflect.Array;
@@ -75,6 +76,24 @@ public class ArrayCodec<T> implements Codec<T[]> {
     @Override
     public int byteLength() {
         return -1;
+    }
+
+    @Override
+    public ByteBuf reorder(ByteBuf payload, ByteLayout layout) {
+        int elementLength = codec.byteLength();
+        if (elementLength <= 0) {
+            return Codec.super.reorder(payload, layout);
+        }
+        if (payload.readableBytes() % elementLength != 0) {
+            throw new IllegalArgumentException("Payload length must be a multiple of element length: " + elementLength);
+        }
+        // One view per array; no per-element slices, copies or reference-count changes.
+        ByteBuf element = payload.duplicate();
+        for (int index = payload.readerIndex(); index < payload.writerIndex(); index += elementLength) {
+            element.setIndex(index, index + elementLength);
+            codec.reorder(element, layout);
+        }
+        return payload;
     }
 
     /**

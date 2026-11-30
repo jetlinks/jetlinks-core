@@ -3,6 +3,7 @@ package org.jetlinks.core.codec;
 import io.netty.buffer.ByteBuf;
 import org.hswebframework.web.i18n.LocaleUtils;
 import org.jetlinks.core.codec.internal.arrays.ArrayCodec;
+import org.jetlinks.core.codec.layout.ByteLayout;
 
 import javax.annotation.Nonnull;
 
@@ -46,6 +47,19 @@ public interface Codec<T> {
      * @return 字节长度
      */
     int byteLength();
+
+    /**
+     * 按编解码器的数据边界调整布局。数组实现应保持元素顺序，仅调整各元素内部布局。
+     * 此方法原地修改缓冲区，不改变读写索引，也不负责释放。
+     *
+     * @param payload 原始或已编码数据
+     * @param layout 字节布局
+     * @return 输入缓冲区
+     * @since 1.3.3
+     */
+    default ByteBuf reorder(ByteBuf payload, ByteLayout layout) {
+        return layout.reorder(payload);
+    }
 
     /**
      * 判断特定的字节长度是否受支持
