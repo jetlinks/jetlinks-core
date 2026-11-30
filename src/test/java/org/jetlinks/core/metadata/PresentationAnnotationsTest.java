@@ -12,6 +12,11 @@ import org.jetlinks.core.command.CommandMetadataResolver;
 import org.jetlinks.core.utils.MetadataUtils;
 import org.junit.Test;
 import org.springframework.core.ResolvableType;
+import org.springframework.core.annotation.AliasFor;
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
+import java.lang.annotation.Target;
+import static java.lang.annotation.ElementType.METHOD;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.util.Map;
@@ -98,7 +103,7 @@ public class PresentationAnnotationsTest {
     @Test
     public void should_merge_split_presentation_declarations_on_getter_and_field() {
         var output = (org.jetlinks.core.metadata.types.ObjectType) MetadataUtils.parseType(ResolvableType.forClass(SplitPresentation.class));
-        assertEquals(Map.of("primary", true, "observedAt", "sampledAt"),
+        assertEquals(Map.of("primary", true, "hideWhenZero", false, "observedAt", "sampledAt"),
                      output.getProperty("value").orElseThrow().getExpands().get("presentation"));
     }
 
@@ -111,6 +116,45 @@ public class PresentationAnnotationsTest {
             () -> MetadataUtils.mergeExpands(target, Map.of("presentation", Map.of("observedAt", "otherTime")))))
             .expectError(org.hswebframework.web.exception.I18nSupportException.class).verify();
         assertSame(original, target.get("presentation"));
+    }
+
+    @Test
+    public void should_inherit_composed_presentation_and_resolve_aliases_on_interface_getters() {
+        var output = MetadataUtils.parseReadOnlyType(ResolvableType.forClass(HealthValue.class));
+        var field = output.getProperty("failed").orElseThrow();
+        assertEquals(Map.of("primary", true, "hideWhenZero", true, "attention", "error", "icon", "error"),
+                     field.getExpands().get("presentation"));
+        assertFalse(field.getExpands().containsKey("icon"));
+    }
+
+    @Test
+    public void should_reject_conflicting_presentation_hints_without_overwriting_the_original() {
+        for (String key : List.of("icon", "attention", "hideWhenZero")) {
+            Object first = key.equals("hideWhenZero") ? false : "first";
+            Object second = key.equals("hideWhenZero") ? true : "second";
+            Map<String, Object> original = Map.of(key, first);
+            Map<String, Object> target = new HashMap<>(Map.of("presentation", original));
+            assertThrows(org.hswebframework.web.exception.I18nSupportException.class,
+                         () -> MetadataUtils.mergeExpands(target, Map.of("presentation", Map.of(key, second))));
+            assertSame(original, target.get("presentation"));
+        }
+    }
+
+    @Target(METHOD)
+    @Retention(RetentionPolicy.RUNTIME)
+    @Presentation(primary = true, hideWhenZero = true, attention = "error", icon = "warning")
+    public @interface CurrentFailure {
+        @AliasFor(annotation = Presentation.class, attribute = "icon")
+        String icon() default "warning";
+    }
+
+    public interface HealthContract {
+        @CurrentFailure(icon = "error") @Schema
+        Boolean getFailed();
+    }
+
+    public static class HealthValue implements HealthContract {
+        @Override public Boolean getFailed() { return false; }
     }
 
     public static class SplitPresentation {

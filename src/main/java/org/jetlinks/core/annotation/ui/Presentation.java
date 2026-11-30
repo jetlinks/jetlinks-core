@@ -27,6 +27,18 @@ public @interface Presentation {
     @Attr(key = MetadataSemantics.PRIMARY_KEY)
     boolean primary() default false;
 
+    /** @return 语义图标标识，例如 execution、output、pending、count、warning、error、time；由消费者映射到具体图标，未知标识使用通用图标 */
+    @Attr(key = MetadataSemantics.ICON_KEY, ignoreEmpty = true)
+    String icon() default "";
+
+    /** @return 紧凑摘要是否隐藏零值；不改变缺测含义或完整详情 */
+    @Attr(key = MetadataSemantics.HIDE_WHEN_ZERO_KEY)
+    boolean hideWhenZero() default false;
+
+    /** @return 正数或 true 值的关注级别：info、warning、error；空字符串表示未声明，不能用历史累计错误推断当前故障 */
+    @Attr(key = MetadataSemantics.ATTENTION_KEY, ignoreEmpty = true)
+    String attention() default "";
+
     /**
      * @return 相对当前字段所在记录的采样时间路径，例如 timestamp；空字符串表示未声明
      */
