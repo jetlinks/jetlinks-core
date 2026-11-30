@@ -27,7 +27,7 @@ public @interface Presentation {
     @Attr(key = MetadataSemantics.PRIMARY_KEY)
     boolean primary() default false;
 
-    /** @return 语义图标标识，例如 execution、output、pending、count、warning、error、time；由消费者映射到具体图标，未知标识使用通用图标 */
+    /** @return 可选的语义图标覆盖；指标默认由 metric 数值含义、角色和统计方式推导，具体图标由消费者映射，未知标识继续默认推导 */
     @Attr(key = MetadataSemantics.ICON_KEY, ignoreEmpty = true)
     String icon() default "";
 

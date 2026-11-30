@@ -4,7 +4,9 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import org.jetlinks.core.annotation.metric.Counter;
 import org.jetlinks.core.annotation.metric.Duration;
 import org.jetlinks.core.annotation.metric.Gauge;
+import org.jetlinks.core.annotation.metric.Role;
 import org.jetlinks.core.annotation.metric.Timestamp;
+import org.jetlinks.core.monitor.metrics.MetricRole;
 
 /**
  * 连接度量指标。保留流量、背压、通信失败和对端确认耗时；速率、错误率及评分由采样方计算。
@@ -20,7 +22,7 @@ public interface ConnectionMetrics {
      *
      * @return 总读取字节数
      */
-    @Counter(unit = "B")
+    @Counter(unit = "B") @Role(MetricRole.input)
     @Schema(title = "接收字节", description = "当前观测实例累计接收的传输字节，不代表网卡物理流量")
     long getReadBytes();
 
@@ -29,7 +31,7 @@ public interface ConnectionMetrics {
      *
      * @return 总发送字节数
      */
-    @Counter(unit = "B")
+    @Counter(unit = "B") @Role(MetricRole.output)
     @Schema(title = "发送字节", description = "当前观测实例累计提交给传输层的字节，不代表对端已处理")
     long getWrittenBytes();
 
@@ -57,6 +59,7 @@ public interface ConnectionMetrics {
      * @return 总消息数
      */
     @Counter
+    @Role(MetricRole.input)
     @Schema(title = "接收消息", description = "累计完成解码的协议消息数量，TCP读取块不作为消息")
     long getTotalMessages();
 
@@ -66,6 +69,7 @@ public interface ConnectionMetrics {
      * @return 待处理消息数
      */
     @Gauge
+    @Role(MetricRole.pending)
     @Schema(title = "待完成请求", description = "已经提交但尚未结束的请求，包括传输等待及等待对端响应")
     long getPendingMessages();
 

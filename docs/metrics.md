@@ -84,6 +84,7 @@ for (org.jetlinks.core.monitor.metrics.Metric metric : definition.getMetrics()) 
 常用语义通过组合注解复用，`@Metric` 无需增加大量参数：
 
 - `@Statistic`：`statistic` 声明 count/total/mean/last/maximum/rate/distribution；`scope` 声明 lifetime、exponential 或 fixedWindow。可选 `sampleCountProperty` 指向样本数，零表示没有样本。
+- `@Role(MetricRole.output)`：`role` 声明 input/output/execution/pending/failure 测量角色，与 Counter、Gauge、Duration 等组合，不声明时不输出 role。角色与 kind、statistic、semantic 正交，例如执行耗时为 execution + duration；failure 可用于累计错误或布尔失败状态，本身不表示当前故障。发出、待处理等观测边界仍以指标契约为准。
 - `@Rate` / `@EwmaRate`：`perSeconds=1`；`aggregation` 区分 mean 与 ewma。EWMA 还声明 `timeConstantSeconds` 和 `tickSeconds`，不能据“1分钟”推断精确滚动平均。
 - `@TotalDuration`：counter + duration + total，默认秒，和单次耗时的 gauge 区分。
 - `@WindowMaximum`：fixedWindow + maximum，关联 `availableProperty`、`windowStartProperty`、`windowEndProperty`。起止值来自本次快照，区间为前闭后开，不在类级元数据中写死一小时或一天。
@@ -115,7 +116,9 @@ for (org.jetlinks.core.monitor.metrics.Metric metric : definition.getMetrics()) 
 
 现有 `parseType` 继续按字段扫描；Field 与 Method 共用类型、Schema、扩展及文案构造能力，`CommandMetadataResolver` 保留命令输入选择与旧命名规则，委托公共方法入口。嵌套对象、数组与枚举仍使用现有类型体系。现有命令和字段解析的当前语言行为不变，不把其结果直接当成中立模板全局缓存。
 
-接口方法的继承由 Spring 合并注解处理，不能依赖 Java `@Inherited`。解析保留声明层级：普通扩展优先最近声明，局部严格规则可拒绝继承冲突；`ExpandsMerge.with` 从当前对象规则派生局部规则，不更改全局策略。MetricSet 的严格规则仅增加 metric 命名空间，并保留其他已有扩展规则。
+接口方法的继承由 Spring 合并注解处理，不能依赖 Java `@Inherited`。解析保留声明层级：普通扩展优先最近声明，局部严格规则可拒绝继承冲突；`ExpandsMerge.with` 从当前对象规则派生局部规则，不更改全局策略。MetricSet 的严格规则仅增加 metric 命名空间，并保留其他已有扩展规则。子契约可补充未声明的 role，已声明的不同 role 会作为测量契约冲突拒绝。
+
+普通指标图标由消费者按 semantic（时长/时刻）、role、statistic/kind 推导；`Presentation.icon` 只作显式覆盖，未知标识继续默认推导。具体字体、glyph 与展示库路径不进入指标声明。`Presentation.primary / hideWhenZero / attention` 保持展示策略职责，不能从 failure 角色或累计错误推断当前故障。
 
 ## 国际化
 
