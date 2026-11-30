@@ -79,10 +79,20 @@ public class ArrayCodec<T> implements Codec<T[]> {
     }
 
     @Override
+    public boolean isByteLayoutSupported(ByteLayout layout) {
+        return codec.byteLength() > 0 ? codec.isByteLayoutSupported(layout) : layout.isIdentity();
+    }
+
+    @Override
     public ByteBuf reorder(ByteBuf payload, ByteLayout layout) {
+        if (!isByteLayoutSupported(layout)) {
+            throw new IllegalArgumentException("Byte layout " + layout.getId()
+                                                   + " is incompatible with array element codec " + codec.getId());
+        }
         int elementLength = codec.byteLength();
         if (elementLength <= 0) {
-            return Codec.super.reorder(payload, layout);
+            // 变长元素没有可供通用重排使用的边界，只允许原样；结构化 codec 可自行实现。
+            return payload;
         }
         if (payload.readableBytes() % elementLength != 0) {
             throw new IllegalArgumentException("Payload length must be a multiple of element length: " + elementLength);

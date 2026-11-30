@@ -49,8 +49,18 @@ public interface Codec<T> {
     int byteLength();
 
     /**
+     * 按已知的数据边界判断候选布局。动态字段仍需在重排时校验实际字节长度。
+     * 数组和结构化 codec 应按元素或字段边界覆盖此方法及 reorder，不能整体换序。
+     */
+    default boolean isByteLayoutSupported(ByteLayout layout) {
+        return byteLength() <= 0 || layout.isByteLengthSupported(byteLength());
+    }
+
+    /**
      * 按编解码器的数据边界调整布局。数组实现应保持元素顺序，仅调整各元素内部布局。
      * 此方法原地修改缓冲区，不改变读写索引，也不负责释放。
+     * 固定标量只处理自己消费的字节；动态标量以传入的完整字段为范围。
+     * 非原样固定布局必须覆盖完整值，不能隐式只改变前缀。
      *
      * @param payload 原始或已编码数据
      * @param layout 字节布局
@@ -58,7 +68,18 @@ public interface Codec<T> {
      * @since 1.3.3
      */
     default ByteBuf reorder(ByteBuf payload, ByteLayout layout) {
-        return layout.reorder(payload);
+        int length = byteLength() > 0 ? byteLength() : payload.readableBytes();
+        if (payload.readableBytes() < length
+            || !isByteLayoutSupported(layout)
+            || !layout.isByteLengthSupported(length)) {
+            throw new IllegalArgumentException("Byte layout " + layout.getId()
+                                                   + " is incompatible with codec " + getId()
+                                                   + " and value length " + length);
+        }
+        // 较大报文中只重排当前值，不改变调用方索引及后续字段。
+        layout.reorder(length == payload.readableBytes()
+                           ? payload : payload.slice(payload.readerIndex(), length));
+        return payload;
     }
 
     /**

@@ -19,6 +19,11 @@ class DirectByteLayout implements ByteLayout{
     }
 
     @Override
+    public boolean isIdentity() {
+        return true;
+    }
+
+    @Override
     public ByteBuf reorder(ByteBuf byteBuf) {
         return byteBuf;
     }

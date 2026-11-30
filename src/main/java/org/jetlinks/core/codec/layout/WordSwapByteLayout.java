@@ -29,6 +29,11 @@ public class WordSwapByteLayout implements ByteLayout {
     }
 
     @Override
+    public boolean isByteLengthSupported(int length) {
+        return wordLength > 0 && ByteLayout.super.isByteLengthSupported(length) && length % wordLength == 0;
+    }
+
+    @Override
     public ByteBuf reorder(ByteBuf byteBuf) {
         int length = byteLength();
         if (length < 0) {
