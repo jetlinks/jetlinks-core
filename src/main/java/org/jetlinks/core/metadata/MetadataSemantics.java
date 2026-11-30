@@ -41,6 +41,9 @@ public final class MetadataSemantics {
     public static final String GRAPH_SUBJECT_KEY = "graphSubject";
     public static final String PRESENTATION_KEY = "presentation";
     public static final String PRIMARY_KEY = "primary";
+    public static final String ICON_KEY = "icon";
+    public static final String HIDE_WHEN_ZERO_KEY = "hideWhenZero";
+    public static final String ATTENTION_KEY = "attention";
     public static final String OBSERVED_AT_KEY = "observedAt";
     public static final String QUALITY_KEY = "quality";
     public static final String REFERENCE_KEY = "reference";
@@ -83,6 +86,9 @@ public final class MetadataSemantics {
         )),
         PRESENTATION_KEY, ExpandsMerge.object(Map.of(
             PRIMARY_KEY, same(PRESENTATION_KEY + "." + PRIMARY_KEY, Objects::deepEquals),
+            ICON_KEY, same(PRESENTATION_KEY + "." + ICON_KEY, Objects::deepEquals),
+            HIDE_WHEN_ZERO_KEY, same(PRESENTATION_KEY + "." + HIDE_WHEN_ZERO_KEY, Objects::deepEquals),
+            ATTENTION_KEY, same(PRESENTATION_KEY + "." + ATTENTION_KEY, Objects::deepEquals),
             OBSERVED_AT_KEY, same(PRESENTATION_KEY + "." + OBSERVED_AT_KEY, Objects::deepEquals),
             QUALITY_KEY, same(PRESENTATION_KEY + "." + QUALITY_KEY, Objects::deepEquals)
         ))
