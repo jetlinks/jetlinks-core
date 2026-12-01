@@ -14,6 +14,7 @@ import java.util.List;
 /**
  * 数组编解码器抽象基类.
  * 将单个元素的编解码器转换为数组编解码器，支持固定长度和动态长度的元素编解码.
+ * 动态元素需自行编码边界，不能通过省略空元素表达可还原的数组。
  *
  * @param <T> 数组元素类型
  * @author zhouhao
@@ -79,10 +80,20 @@ public class ArrayCodec<T> implements Codec<T[]> {
     }
 
     @Override
+    public boolean isByteLayoutSupported(ByteLayout layout) {
+        return codec.byteLength() > 0 ? codec.isByteLayoutSupported(layout) : layout.isIdentity();
+    }
+
+    @Override
     public ByteBuf reorder(ByteBuf payload, ByteLayout layout) {
+        if (!isByteLayoutSupported(layout)) {
+            throw new IllegalArgumentException("Byte layout " + layout.getId()
+                                                   + " is incompatible with array element codec " + codec.getId());
+        }
         int elementLength = codec.byteLength();
         if (elementLength <= 0) {
-            return Codec.super.reorder(payload, layout);
+            // 变长元素没有可供通用重排使用的边界，只允许原样；结构化 codec 可自行实现。
+            return payload;
         }
         if (payload.readableBytes() % elementLength != 0) {
             throw new IllegalArgumentException("Payload length must be a multiple of element length: " + elementLength);
@@ -118,6 +129,7 @@ public class ArrayCodec<T> implements Codec<T[]> {
      * 根据元素编解码器的字节长度类型采用不同的解码策略：
      * - 固定长度：根据总字节数计算元素数量
      * - 动态长度：读取到 ByteBuf 为空
+     * 元素解码必须消费输入：定长元素恰好消费声明宽度，变长元素每次推进读索引。
      *
      * @param payload ByteBuf
      * @return 元素数组
@@ -131,7 +143,11 @@ public class ArrayCodec<T> implements Codec<T[]> {
             // 动态长度：读取到 ByteBuf 为空
             ArrayList<T> elements = new ArrayList<>();
             while (payload.isReadable()) {
+                int readerIndex = payload.readerIndex();
                 Object decoded = codec.decode(payload);
+                if (payload.readerIndex() <= readerIndex) {
+                    throw new IllegalArgumentException("Dynamic element codec must consume input: " + codec.getId());
+                }
                 elements.add(convertElement(decoded));
             }
             return elements.toArray(newContainer(elements.size()));
@@ -150,7 +166,11 @@ public class ArrayCodec<T> implements Codec<T[]> {
             int elementCount = totalBytes / elementLength;
             T[] elements = newContainer(elementCount);
             for (int i = 0; i < elementCount; i++) {
+                int readerIndex = payload.readerIndex();
                 Object decoded = codec.decode(payload);
+                if (payload.readerIndex() - readerIndex != elementLength) {
+                    throw new IllegalArgumentException("Element codec must consume its declared byte length: " + codec.getId());
+                }
                 elements[i] = convertElement(decoded);
             }
             return elements;
@@ -176,10 +196,16 @@ public class ArrayCodec<T> implements Codec<T[]> {
         }
 
         // 遍历数组中的每个元素进行编码
+        int elementLength = codec.byteLength();
         for (int i = 0; i < body.length; i++) {
             T element = body[i];
             try {
+                int writerIndex = buf.writerIndex();
                 codec.encode(element, buf);
+                int written = buf.writerIndex() - writerIndex;
+                if (written <= 0 || elementLength > 0 && written != elementLength) {
+                    throw new IllegalArgumentException("Element codec must write its declared byte length and make progress: " + codec.getId());
+                }
             } catch (Exception e) {
                 throw new IllegalArgumentException(
                     String.format("Cannot encode element at index %d, codec: %s", i, codec.getId()), e);
