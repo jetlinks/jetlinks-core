@@ -872,8 +872,9 @@ public class MetadataUtils {
                 if (!StringUtils.hasText(metadata.getName())) {
                     metadata.setName(metadata.getId());
                 }
-                retainMessageKeys(metadata, keys);
             }
+            // 命令模板会缓存已解析字段，后续请求仍需按自己的语言投影。
+            retainMessageKeys(metadata, keys);
         }
 
         private void retainMessageKeys(SimplePropertyMetadata metadata, List<String> keys) {
