@@ -20,6 +20,7 @@ import org.openjdk.jmh.annotations.State;
 import org.openjdk.jmh.annotations.TearDown;
 import reactor.core.Disposable;
 import reactor.core.publisher.Mono;
+import reactor.core.publisher.Flux;
 import reactor.util.context.Context;
 
 import java.util.concurrent.TimeUnit;
@@ -45,6 +46,9 @@ public class ObservationsBenchmark {
         ObservationSpec.<Integer, Integer>of("metric.calculate")
             .onInput((input, metadata) -> metadata.attribute(INPUT, "probe-a:1@1"))
             .onOutput((output, metadata) -> metadata.attribute(OUTPUT, "metric:room@1"));
+    private static final ObservationSpec<Integer, Integer> FINAL_SPEC = SPEC
+        .onFinally((input, metadata) -> metadata.attribute(Key.stringKey("metric.final"), "completed"));
+    private static final Flux<Integer> VALUES = Flux.range(1, 8);
 
     @Param({"0", "8"})
     public int contextEntries;
@@ -133,6 +137,24 @@ public class ObservationsBenchmark {
     @Benchmark
     public long detailedRecording() {
         inContext(Observations.observeMono(SPEC, 7, CALCULATE), detailed);
+        return completed;
+    }
+
+    @Benchmark
+    public long detailedFinalRecording() {
+        inContext(Observations.observeMono(FINAL_SPEC, 7, CALCULATE), detailed);
+        return completed;
+    }
+
+    @Benchmark
+    public long detailedFlux() {
+        Observations.observeFlux(SPEC, 7, ignored -> VALUES).contextWrite(detailed).blockLast();
+        return completed;
+    }
+
+    @Benchmark
+    public long detailedFinalFlux() {
+        Observations.observeFlux(FINAL_SPEC, 7, ignored -> VALUES).contextWrite(detailed).blockLast();
         return completed;
     }
 
