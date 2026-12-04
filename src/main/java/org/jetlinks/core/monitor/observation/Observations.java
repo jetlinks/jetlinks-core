@@ -3,12 +3,16 @@ package org.jetlinks.core.monitor.observation;
 import org.hswebframework.web.id.IDGenerator;
 import org.jetlinks.core.monitor.recorder.ActionRecorder;
 import org.jetlinks.core.monitor.recorder.Recorder;
+import org.reactivestreams.Subscription;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import reactor.core.CorePublisher;
+import reactor.core.CoreSubscriber;
 import reactor.core.Disposable;
 import reactor.core.Exceptions;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import reactor.core.publisher.Operators;
 import reactor.util.context.Context;
 import reactor.util.context.ContextView;
 
@@ -97,7 +101,7 @@ public final class Observations {
                                            Function<? super I, ? extends Mono<O>> operation) {
         Objects.requireNonNull(spec, "spec");
         Objects.requireNonNull(operation, "operation");
-        return Mono.deferContextual(context -> observeMono(recorder(context), spec, input, operation, context));
+        return ObservedMono.create(null, spec, input, operation);
     }
 
     /**
@@ -137,7 +141,7 @@ public final class Observations {
         Objects.requireNonNull(spec, "spec");
         Objects.requireNonNull(operation, "operation");
         // 可重订阅 Publisher 只能复用配置，不能复用已终结的 action 或策略选择。
-        return Mono.deferContextual(context -> observeMono(recorder, spec, input, operation, context));
+        return ObservedMono.create(recorder, spec, input, operation);
     }
 
     /**
@@ -170,7 +174,7 @@ public final class Observations {
                                            Function<? super I, ? extends Flux<O>> operation) {
         Objects.requireNonNull(spec, "spec");
         Objects.requireNonNull(operation, "operation");
-        return Flux.deferContextual(context -> observeFlux(recorder(context), spec, input, operation, context));
+        return ObservedFlux.create(null, spec, input, operation);
     }
 
     /**
@@ -206,55 +210,169 @@ public final class Observations {
         Objects.requireNonNull(recorder, "recorder");
         Objects.requireNonNull(spec, "spec");
         Objects.requireNonNull(operation, "operation");
-        return Flux.deferContextual(context -> observeFlux(recorder, spec, input, operation, context));
+        return ObservedFlux.create(recorder, spec, input, operation);
     }
 
-    private static <I, O> Mono<O> observeMono(Recorder recorder, ObservationSpec<I, O> spec,
-                                             I input, Function<? super I, ? extends Mono<O>> operation,
-                                             ContextView context) {
-        Observation<O> observation = prepare(recorder, spec, input, context);
-        if (observation == null) {
-            return operation.apply(input);
+    private static final class ObservedMono<I, O> extends Mono<O> {
+        private final Recorder recorder;
+        private final ObservationSpec<I, O> spec;
+        private final I input;
+        private final Function<? super I, ? extends Mono<O>> operation;
+
+        private static <I, O> Mono<O> create(Recorder recorder, ObservationSpec<I, O> spec, I input,
+                                            Function<? super I, ? extends Mono<O>> operation) {
+            return onAssembly(new ObservedMono<>(recorder, spec, input, operation));
         }
-        Mono<O> source = Mono.defer(() -> operation.apply(input));
-        if (observation.capture != null && spec.outputWriter() != null) {
-            source = source.doOnNext(output -> observation.capture.output(output, spec.outputWriter()));
+
+        private ObservedMono(Recorder recorder, ObservationSpec<I, O> spec, I input,
+                             Function<? super I, ? extends Mono<O>> operation) {
+            this.recorder = recorder;
+            this.spec = spec;
+            this.input = input;
+            this.operation = operation;
         }
-        if (observation.capture != null && spec.finalWriter() != null) {
-            source = source.doOnSuccess(ignored -> observation.capture.finish(input, spec.finalWriter()))
-                .doOnError(ignored -> observation.capture.finish(input, spec.finalWriter()));
-            // 取消从下游向上传播，终态提取须先于操作记录的cancel。
-            return source.transform(observation.action)
-                .doOnCancel(() -> observation.capture.finish(input, spec.finalWriter())).contextWrite(observation::context);
+
+        @Override
+        public void subscribe(CoreSubscriber<? super O> actual) {
+            Observations.subscribe(recorder, spec, input, operation, actual, true);
         }
-        return source.transform(observation.action).contextWrite(observation::context);
     }
 
-    private static <I, O> Flux<O> observeFlux(Recorder recorder, ObservationSpec<I, O> spec,
-                                             I input, Function<? super I, ? extends Flux<O>> operation,
-                                             ContextView context) {
-        Observation<O> observation = prepare(recorder, spec, input, context);
-        if (observation == null) {
-            return operation.apply(input);
+    private static final class ObservedFlux<I, O> extends Flux<O> {
+        private final Recorder recorder;
+        private final ObservationSpec<I, O> spec;
+        private final I input;
+        private final Function<? super I, ? extends Flux<O>> operation;
+
+        private static <I, O> Flux<O> create(Recorder recorder, ObservationSpec<I, O> spec, I input,
+                                            Function<? super I, ? extends Flux<O>> operation) {
+            return onAssembly(new ObservedFlux<>(recorder, spec, input, operation));
         }
-        Flux<O> source = Flux.defer(() -> operation.apply(input));
-        if (observation.capture != null && spec.outputWriter() != null) {
-            source = source.doOnNext(output -> observation.capture.output(output, spec.outputWriter()));
+
+        private ObservedFlux(Recorder recorder, ObservationSpec<I, O> spec, I input,
+                             Function<? super I, ? extends Flux<O>> operation) {
+            this.recorder = recorder;
+            this.spec = spec;
+            this.input = input;
+            this.operation = operation;
         }
-        if (observation.capture != null && spec.finalWriter() != null) {
-            source = source.doOnComplete(() -> observation.capture.finish(input, spec.finalWriter()))
-                .doOnError(ignored -> observation.capture.finish(input, spec.finalWriter()));
-            return source.transform(observation.action)
-                .doOnCancel(() -> observation.capture.finish(input, spec.finalWriter())).contextWrite(observation::context);
+
+        @Override
+        public void subscribe(CoreSubscriber<? super O> actual) {
+            Observations.subscribe(recorder, spec, input, operation, actual, false);
         }
-        return source.transform(observation.action).contextWrite(observation::context);
+    }
+
+    private static <I, O> void subscribe(Recorder recorder, ObservationSpec<I, O> spec, I input,
+                                         Function<? super I, ? extends CorePublisher<O>> operation,
+                                         CoreSubscriber<? super O> actual, boolean mono) {
+        Context context = actual.currentContext();
+        CoreSubscriber<? super O> subscriber = actual;
+        CorePublisher<O> source;
+        try {
+            Observation<O> observation = prepare(recorder == null ? recorder(context) : recorder, spec, input, context);
+            if (observation != null) subscriber = new ObservationSubscriber<>(actual, observation, spec, input, context, mono);
+            source = Objects.requireNonNull(operation.apply(input), "operation returned null");
+        } catch (Throwable error) {
+            Operators.error(subscriber, Operators.onOperatorError(error, subscriber.currentContext()));
+            return;
+        }
+        source.subscribe(subscriber);
+    }
+
+    private static final class ObservationSubscriber<I, O> extends AtomicReference<Subscription>
+        implements CoreSubscriber<O>, Subscription {
+        private final CoreSubscriber<? super O> actual;
+        private final Observation<O> observation;
+        private final ObservationSpec<I, O> spec;
+        private final I input;
+        private final Context context;
+        private final boolean mono;
+
+        private ObservationSubscriber(CoreSubscriber<? super O> actual, Observation<O> observation,
+                                      ObservationSpec<I, O> spec, I input, Context context, boolean mono) {
+            this.actual = actual;
+            this.observation = observation;
+            this.spec = spec;
+            this.input = input;
+            this.context = observation.context(context);
+            this.mono = mono;
+        }
+
+        @Override
+        public Context currentContext() {
+            return context;
+        }
+
+        @Override
+        public void onSubscribe(Subscription subscription) {
+            if (Operators.validate(get(), subscription) && compareAndSet(null, subscription)) {
+                observation.action.start(context);
+                actual.onSubscribe(this);
+            }
+        }
+
+        @Override
+        public void onNext(O value) {
+            if (get() == Operators.cancelledSubscription()) {
+                Operators.onNextDropped(value, context);
+                return;
+            }
+            try {
+                if (observation.capture != null && spec.outputWriter() != null) observation.capture.output(value, spec.outputWriter());
+                // Mono成功提取先于下游收到值，保留doOnSuccess的顺序。
+                if (mono) finish();
+                observation.action.value(value);
+                actual.onNext(value);
+            } catch (Throwable error) {
+                onError(Operators.onOperatorError(get(), error, value, context));
+            }
+        }
+
+        @Override
+        public void onComplete() {
+            if (getAndSet(Operators.cancelledSubscription()) != Operators.cancelledSubscription()) {
+                finish();
+                observation.action.complete();
+                actual.onComplete();
+            }
+        }
+
+        @Override
+        public void onError(Throwable error) {
+            if (getAndSet(Operators.cancelledSubscription()) != Operators.cancelledSubscription()) {
+                finish();
+                observation.action.error(error);
+                actual.onError(error);
+            } else Operators.onErrorDropped(error, context);
+        }
+
+        @Override
+        public void request(long n) {
+            if (Operators.validate(n)) get().request(n);
+        }
+
+        @Override
+        public void cancel() {
+            Subscription upstream = getAndSet(Operators.cancelledSubscription());
+            if (upstream != Operators.cancelledSubscription()) {
+                // 先冻结证据，再传播取消；原接收端仍在来源取消后终结。
+                finish();
+                try { upstream.cancel(); }
+                finally { observation.action.cancel(); }
+            }
+        }
+
+        private void finish() {
+            if (observation.capture != null && spec.finalWriter() != null) observation.capture.finish(input, spec.finalWriter());
+        }
     }
 
     private static <I, O> Observation<O> prepare(Recorder recorder, ObservationSpec<I, O> spec,
                                                 I input, ContextView context) {
         Selection selection = select(spec.action(), context);
         if (recorder == Recorder.noop() && selection.value.additionalRecorder() == Recorder.noop()) {
-            // 已处于 deferContextual 的订阅回调；空路径无需再包装 defer、组合器或提取状态。
+            // 空路径直接订阅原业务，不创建生命周期订阅者或提取状态。
             return null;
         }
         Recorder selected = Recorder.combine(recorder, selection.value.additionalRecorder());

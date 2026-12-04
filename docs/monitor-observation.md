@@ -110,7 +110,7 @@ return Mono.deferContextual(context -> {
 
 ### 观测入口
 
-上下文入口只增加一个 deferContextual 边界。没有 recorder 和有效 provider 时只做 Context 查找及默认槽的一次原子读取，随后直接调用业务，不分配每次选择、组合器、action、Capture 或 MetadataBuffer，也不再嵌套 defer。Mono 包装和捕获 lambda 仍有组装开销，不承诺零成本。
+Mono／Flux 各使用一个观测操作符，共享同一个生命周期订阅者，直接处理 Context、输出提取、终态提取和原 Recorder 回调，不再逐项组合 defer、doOnNext、终态回调及 contextWrite。保留 Reactor 组装钩子；Mono 成功提取先于下游收到值，Flux 沿原需求逐值传递，不预取或缓存输出。没有 recorder 和有效 provider 时只做 Context 查找及默认槽的一次原子读取，随后直接订阅原业务，不创建观测订阅者、每次选择、组合器、action、Capture 或 MetadataBuffer。入口仍持有配置和业务函数，不承诺零成本。
 
 仅原记录器开启时不创建详细提取状态；已知 disabled 选择复用常量。动态 provider 每次订阅仍须读取本地有效快照；选择了详细采集后才按需分配提取预算与输出回调。原记录器非 noop 时保留安全组合的故障隔离，不以牺牲业务信号安全省略包装。
 
