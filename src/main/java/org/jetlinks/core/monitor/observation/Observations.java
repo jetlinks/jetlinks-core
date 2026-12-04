@@ -55,6 +55,16 @@ public final class Observations {
     }
 
     /**
+     * 是否存在需要在本次订阅选择的接收策略，供无原Recorder的入口跳过交接对象。
+     * 内置disabled覆盖进程默认；true不保证策略会返回实际接收端。
+     */
+    public static boolean hasProvider(ContextView context) {
+        if (context.hasKey(RecorderProvider.class)) return context.get(RecorderProvider.class) != RecorderProvider.disabled();
+        ProviderRegistration registration = DEFAULT_PROVIDER.get();
+        return registration != null && registration.provider != RecorderProvider.disabled();
+    }
+
+    /**
      * 从订阅 Context 获取可选的记录器，观察原操作生命周期；没有观测能力时仅执行业务。
      *
      * @param action    稳定且非空白的操作名
@@ -210,6 +220,13 @@ public final class Observations {
         if (observation.capture != null && spec.outputWriter() != null) {
             source = source.doOnNext(output -> observation.capture.output(output, spec.outputWriter()));
         }
+        if (observation.capture != null && spec.finalWriter() != null) {
+            source = source.doOnSuccess(ignored -> observation.capture.finish(input, spec.finalWriter()))
+                .doOnError(ignored -> observation.capture.finish(input, spec.finalWriter()));
+            // 取消从下游向上传播，终态提取须先于操作记录的cancel。
+            return source.transform(observation.action)
+                .doOnCancel(() -> observation.capture.finish(input, spec.finalWriter())).contextWrite(observation::context);
+        }
         return source.transform(observation.action).contextWrite(observation::context);
     }
 
@@ -223,6 +240,12 @@ public final class Observations {
         Flux<O> source = Flux.defer(() -> operation.apply(input));
         if (observation.capture != null && spec.outputWriter() != null) {
             source = source.doOnNext(output -> observation.capture.output(output, spec.outputWriter()));
+        }
+        if (observation.capture != null && spec.finalWriter() != null) {
+            source = source.doOnComplete(() -> observation.capture.finish(input, spec.finalWriter()))
+                .doOnError(ignored -> observation.capture.finish(input, spec.finalWriter()));
+            return source.transform(observation.action)
+                .doOnCancel(() -> observation.capture.finish(input, spec.finalWriter())).contextWrite(observation::context);
         }
         return source.transform(observation.action).contextWrite(observation::context);
     }
@@ -257,8 +280,8 @@ public final class Observations {
             action.tag(ObservationKeys.POLICY_VERSION, selection.value.policyVersion());
         }
         Capture capture = null;
-        if (selection.value.captureMetadata() && (spec.inputWriter() != null || spec.outputWriter() != null)) {
-            capture = new Capture(action);
+        if (selection.value.captureMetadata() && (spec.inputWriter() != null || spec.outputWriter() != null || spec.finalWriter() != null)) {
+            capture = new Capture(action, spec.finalWriter() != null);
             capture.write(input, spec.inputWriter());
         }
         return new Observation<>(action, reference, capture);
@@ -331,17 +354,31 @@ public final class Observations {
     }
 
     private static final class Capture {
+        private final boolean hasFinal;
+        private boolean ended;
         private final ActionRecorder<?> action;
         private final MetadataBuffer.Budget budget = new MetadataBuffer.Budget();
         private boolean failed;
         private boolean exhausted;
         private boolean outputFailed;
 
-        private Capture(ActionRecorder<?> action) {
+        private Capture(ActionRecorder<?> action, boolean hasFinal) {
             this.action = action;
+            this.hasFinal = hasFinal;
+        }
+
+        private synchronized <T> void finish(T input, BiConsumer<? super T, RecordMetadata> writer) {
+            if (!ended) { ended = true; write(input, writer); }
         }
 
         private <T> void output(T value, BiConsumer<? super T, RecordMetadata> writer) {
+            if (hasFinal) {
+                // 取消可与最后一次输出竞争，预算和提取不能跨越终态写入。
+                synchronized (this) { if (!ended) outputValue(value, writer); }
+            } else outputValue(value, writer);
+        }
+
+        private <T> void outputValue(T value, BiConsumer<? super T, RecordMetadata> writer) {
             if (!outputFailed) {
                 outputFailed = !write(value, writer);
             }

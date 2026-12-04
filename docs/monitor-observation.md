@@ -160,3 +160,10 @@ mvn -o -Dtest=FluxObservationTest,MonitorObservationTest,CompositeRecorderTest,R
 `CompositeRecorderTest.java` 的 8 项测试验证原生类型/父子、单次业务订阅、Supplier、各生命周期故障隔离及 fatal 透传；其余 21 项复用原记录与追踪回归。场景使用内存业务计算和测试接收端，未连接真实网关、告警 Service、通知服务、持久存储或集群。当前独立工作树的父 POM 相对路径存在坐标提示，Maven 已从本地仓库解析正确父工程；未修改父版本或 Maven 缓存。
 
 `FluxObservationTest.java` 另有 7 项验证背压、逐订阅选择、并行告警动作在两接收端的原生父子、子操作禁用附加接收端、部分输出后错误/取消/空流/同步抛错、重试新执行和远端逻辑父、提取预算与失败停止、noop 不生成执行引用。平台传输及原生规则接收端由 common-component/rule-engine-component 测试验证，不属于 core 的部署保证。上方 JMH 数值来自此前上下文入口阶段，本次没有重测吞吐；无绑定分支保持只查找并直接执行业务。
+## 终态元数据
+
+`ObservationSpec.onFinally`为可选的终态元数据提取，详细采集启用时才执行。回调接收本次input，在完成、错误或取消关闭操作记录之前执行一次，与输入／输出提取共用原元数据预算和故障隔离。调用方负责让input属于本次订阅，并先收集和冻结需要发布的事实；可将`LazyConverter`作为属性值交给原Recorder，避免在热路径生成完整描述。无此回调时保留原输出提取路径。
+
+取消回调先于操作记录关闭和上游取消传播，不保证外部动作已停止或副作用已撤销；回调仅提取已有事实，不执行清理、查询或新的业务动作。与取消竞争的输出提取不能越过终态写入。回调异常不改变非fatal业务信号；已有完整性／截断标签继续有效。
+
+无原Recorder的高频入口可用`Observations.hasProvider(context)`判断是否仍需进入策略选择。内置disabled覆盖进程默认；返回true仅表示存在待选择策略，实际接收端和详细采集仍由每次订阅决定，不得据此推导业务权限或记录已交付。
