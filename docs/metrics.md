@@ -1,5 +1,19 @@
 # 对象指标与属性元数据
 
+## Parser 与设备连接观测
+
+`message.codec.ParserMetrics` 描述解析器实例的弱一致只读事实，`MessageParser.observation()` 与 `ClientConnection.observation()` 可选返回 owner 自持有的 `ObjectMetrics` 引用。旧实现返回 null 表示未接入，不表示已采样的零值。
+
+`AbstractMessageParser` 用原始字段记录输入片段/字节、输出帧/字节、丢弃操作/字节、解析异常、累计溢出、空闲和未解析长度重置，以及当前累计缓冲状态。正常半包等待不计为错包，读指针前进不推断丢包数量，释放累计缓冲不代表下游已消费帧。未等待或尚无失败时，相应时刻为 null。协议校验和序号事实由实际协议实现补充，成功成帧不等于解码或设备业务成功。
+
+`ObjectMetrics.observe(scope, existingView)` 挂载已有实例引用，不复制原始值或生成第二份实例身份。注册句柄只解除本次挂载，不关闭子 owner；重复挂载同一引用也按独立绑定代次解除。子视图不得形成环，不用于建立全局对象索引。`DetectedMessageParser` 用 `selected` 子视图跟随实际解析器切换，保留 wrapper 身份而更新被选实例身份；不在调用 delegate 生命周期或观测回调时持有 wrapper 的观测锁。
+
+设备沿现有会话索引调用 `DeviceSessionManager.getDeviceSessionObservations(DeviceSessionObservationRequest)`，请求包含设备 ID、属性投影和 metadata 标记。`properties=null` 读取全部值，空列表不读取 getter，`metadata=true` 才生成描述；例如 `parser.inputBytes` 或可切换解析器的 `parser.selected.inputBytes`。原会话查询不触发新采样，投影后的临时 `MetricSnapshot` 由 `DeviceConnectionInfo.observation` 返回，不传运行对象、读取器或 ByteBuf。
+
+本地及集群实现保留节点覆盖：旧节点未提供新 RPC、部分输出后错误与成功无会话分别表达，不把缺失补零。完整性只相对于已发现的服务，非跨节点事务快照。设备资产授权由原调用入口负责，连接可由多个逻辑设备共享，连接级累计不应复制为每台设备自身错误或终身累计。
+
+兼容基线为 Core/Supports 1.3.3，平台网关及消费模块须配套加载。Java17下Core定向44项、Supports快照及真实RPC15项、协议集成及回归31项通过；平台Java21下30项目源码依赖闭包完成构建，网关与设备HTTP4项通过。测试失败、错误、跳过均为0。未在真实设备或逐平台版本矩阵验收，未发布制品或部署；后续交付证据见所属PR。
+
 ## 通信累计器
 
 `ConnectionMetricsRecorder` 为传输适配器提供固定内存的流量、消息、连接回调和请求耗时累计，不保留报文、逐次样本或定时任务。实际收发字节与解码消息分别记录；`recordRequest` 在每次订阅时独立测时，取消不计为失败，空结果不作为成功确认。通过 `ConnectionMetrics` 读取当前通信指标，`toInfo()` 同时携带成功确认的原始样本数与累计耗时，以便跨连接按样本数加权，未开启的耗时分布保持空值。`activeConnections`、`connectAttempts`、`connectFailures` 描述物理传输资源，按公开契约采样并随 `toInfo()` 和聚合快照传递；未接入能力时为空，不能冒充零。会话代际的 opened／closed 事件继续由独立的 `ConnectionLifecycleRecorder` 表达，不与物理连接计数混用。重连次数不从多连接资源的建连总数推断。

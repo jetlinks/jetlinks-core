@@ -3,6 +3,8 @@ package org.jetlinks.core.monitor.metrics;
 import reactor.core.Disposable;
 
 import java.util.Collection;
+import java.util.ArrayDeque;
+import java.util.IdentityHashMap;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -26,7 +28,7 @@ public final class ObjectMetrics<T> implements Metrics, Disposable {
     private final T target;
     private final long instanceId = sequence.incrementAndGet();
     // 仅插件注册时分配局部视图；采样只读取不可变 Map，不加锁、不维护全局索引。
-    private volatile Map<String, ObjectMetrics<?>> observations = Map.of();
+    private volatile Map<String, Observation> observations = Map.of();
     private boolean disposed;
 
     public ObjectMetrics(Class<T> contract, T target) {
@@ -43,11 +45,31 @@ public final class ObjectMetrics<T> implements Metrics, Disposable {
     public synchronized <V> MetricRegistration observe(String scope, Class<V> contract, V observed) {
         Objects.requireNonNull(scope, "scope");
         if (disposed) return MetricRegistration.unsupported();
-        ObjectMetrics<V> view = new ObjectMetrics<>(contract, observed);
-        Map<String, ObjectMetrics<?>> updated = new LinkedHashMap<>(observations);
-        updated.put(scope, view);
+        return observe(scope, new ObjectMetrics<>(contract, observed));
+    }
+
+    /**
+     * 挂载已有 owner 的局部观测引用，不复制数值或创建第二份实例身份。
+     * 句柄只解除本次挂载，不关闭 observed；原 owner 负责其生命周期。
+     */
+    public synchronized MetricRegistration observe(String scope, ObjectMetrics<?> observed) {
+        Objects.requireNonNull(scope, "scope");
+        if (disposed) return MetricRegistration.unsupported();
+        ObjectMetrics<?> view = Objects.requireNonNull(observed, "observed");
+        var pending = new ArrayDeque<ObjectMetrics<?>>();
+        var visited = new IdentityHashMap<ObjectMetrics<?>, Boolean>();
+        pending.add(view);
+        while (!pending.isEmpty()) {
+            ObjectMetrics<?> next = pending.removeFirst();
+            if (next == this) throw new IllegalArgumentException("cyclic observation");
+            if (visited.put(next, Boolean.TRUE) == null)
+                next.observations.values().forEach(child -> pending.addLast(child.view()));
+        }
+        Observation binding = new Observation(view);
+        Map<String, Observation> updated = new LinkedHashMap<>(observations);
+        updated.put(scope, binding);
         observations = Collections.unmodifiableMap(updated);
-        return new Registration(this, scope, view);
+        return new Registration(this, scope, binding);
     }
 
     @Override public synchronized boolean isDisposed() { return disposed; }
@@ -63,20 +85,22 @@ public final class ObjectMetrics<T> implements Metrics, Disposable {
     @Override public void value(String operation, double value) { }
     @Override public void error(String operation, Throwable error) { }
 
+    private record Observation(ObjectMetrics<?> view) { }
+
     private static final class Registration implements MetricRegistration {
         private ObjectMetrics<?> owner;
-        private ObjectMetrics<?> view;
+        private Observation binding;
         private final String scope;
 
-        Registration(ObjectMetrics<?> owner, String scope, ObjectMetrics<?> view) {
+        Registration(ObjectMetrics<?> owner, String scope, Observation binding) {
             this.owner = owner;
             this.scope = scope;
-            this.view = view;
+            this.binding = binding;
         }
 
         @Override public boolean isSupported() { return true; }
         @Override public synchronized boolean isDisposed() {
-            return owner == null || owner.isDisposed() || owner.observations.get(scope) != view;
+            return owner == null || owner.isDisposed() || owner.observations.get(scope) != binding;
         }
 
         @Override
@@ -85,14 +109,14 @@ public final class ObjectMetrics<T> implements Metrics, Disposable {
             if (current == null) return;
             synchronized (current) {
                 // 旧连接延迟关闭不能删除已替换的新视图；句柄同时释放插件类加载器引用。
-                if (current.observations.get(scope) == view) {
-                    Map<String, ObjectMetrics<?>> updated = new LinkedHashMap<>(current.observations);
+                if (current.observations.get(scope) == binding) {
+                    Map<String, Observation> updated = new LinkedHashMap<>(current.observations);
                     updated.remove(scope);
                     current.observations = updated.isEmpty() ? Map.of() : Collections.unmodifiableMap(updated);
                 }
             }
             owner = null;
-            view = null;
+            binding = null;
         }
     }
 
@@ -117,14 +141,14 @@ public final class ObjectMetrics<T> implements Metrics, Disposable {
         long sampledAt = System.currentTimeMillis();
         Map<String, MetricSnapshot.Value> values = definition.read(target, properties);
         // 启动身份按类加载器共享，实例只常驻一个 long；字符串仅在响应边界生成。
-        Map<String, ObjectMetrics<?>> registered = observations;
+        Map<String, Observation> registered = observations;
         Map<String, MetricSnapshot> children = registered.isEmpty() ? Map.of() : new LinkedHashMap<>();
-        for (Map.Entry<String, ObjectMetrics<?>> entry : registered.entrySet()) {
+        for (Map.Entry<String, Observation> entry : registered.entrySet()) {
             // 投影使用 scope.metric；空投影仍保留身份／定义，但不执行插件 getter。
             Collection<String> selected = properties == null ? null : properties.stream()
                 .filter(id -> id.startsWith(entry.getKey() + "."))
                 .map(id -> id.substring(entry.getKey().length() + 1)).toList();
-            children.put(entry.getKey(), entry.getValue().sample(entry.getKey(), selected, includeMetadata));
+            children.put(entry.getKey(), entry.getValue().view().sample(entry.getKey(), selected, includeMetadata));
         }
         return new MetricSnapshot(scope, epoch + ":" + instanceId, sampledAt, values,
                                   children, includeMetadata ? definition.getMetadata().toJson() : null);

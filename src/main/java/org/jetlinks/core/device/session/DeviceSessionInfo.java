@@ -89,6 +89,17 @@ public class DeviceSessionInfo implements Serializable {
     }
 
     public static DeviceSessionInfo of(String serverId, DeviceSession session) {
+        return of(serverId, session, DeviceConnectionInfo::of);
+    }
+
+    /** 显式读取连接观测；复用同次会话与连接遍历，不持有运行对象。 */
+    public static DeviceSessionInfo of(String serverId, DeviceSession session,
+                                       java.util.Collection<String> properties, boolean metadata) {
+        return of(serverId, session, connection -> DeviceConnectionInfo.of(connection, properties, metadata));
+    }
+
+    private static DeviceSessionInfo of(String serverId, DeviceSession session,
+                                        java.util.function.Function<org.jetlinks.core.server.ClientConnection, DeviceConnectionInfo> connectionMapper) {
         DeviceSessionInfo sessionInfo = new DeviceSessionInfo();
         sessionInfo.setServerId(serverId);
         sessionInfo.setAddress(session.getClientAddress().map(String::valueOf).orElse(null));
@@ -116,7 +127,7 @@ public class DeviceSessionInfo implements Serializable {
                 .unwrap(ClientConnectionSession.class)
                 .getConnections()
                 .stream()
-                .map(DeviceConnectionInfo::of)
+                .map(connectionMapper)
                 .collect(Collectors.toList());
         }
 

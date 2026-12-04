@@ -4,6 +4,8 @@ import io.netty.buffer.ByteBuf;
 import io.netty.buffer.ByteBufUtil;
 import org.jetlinks.core.message.codec.EncodedMessage;
 import org.jetlinks.core.message.codec.MessageParser;
+import org.jetlinks.core.message.codec.ParserMetrics;
+import org.jetlinks.core.monitor.metrics.ObjectMetrics;
 import org.jetlinks.core.monitor.Monitor;
 import org.jetlinks.core.monitor.logger.Logger;
 
@@ -38,7 +40,7 @@ import java.util.function.Consumer;
  * @author zhouhao
  * @since 1.3.2
  */
-public abstract class AbstractMessageParser implements MessageParser {
+public abstract class AbstractMessageParser implements MessageParser, ParserMetrics {
 
     /**
      * 监控接口, 可用于打印解析过程、统计度量等.
@@ -78,7 +80,7 @@ public abstract class AbstractMessageParser implements MessageParser {
     /**
      * 首次出现“有未解析数据”的时刻(毫秒时间戳), 用于空闲超时判断; 重置或全部消费后置为 0.
      */
-    private long firstUnconsumedTime;
+    private volatile long firstUnconsumedTime;
 
     /**
      * 累积缓冲区, 用于处理粘包与半包.
@@ -86,6 +88,52 @@ public abstract class AbstractMessageParser implements MessageParser {
     private ByteBuf cumulation;
 
     private volatile boolean disposed;
+
+    private volatile ObjectMetrics<?> observation;
+    private volatile long inputChunks, inputBytes, outputFrames, outputBytes, parseErrors;
+    private volatile long discardOperations, discardedBytes, idleResets, unparsedResets, bufferOverflows;
+    private volatile int bufferedBytes, bufferCapacity;
+    private volatile long lastFailureTime;
+    private volatile String lastFailureReason;
+
+    @Override
+    public synchronized ObjectMetrics<?> observation() {
+        if (observation == null && !disposed) observation = createObservation();
+        return observation;
+    }
+
+    /** 子类可挂载协议自身的只读子视图；该方法仅在首次请求观测时调用。 */
+    protected ObjectMetrics<?> createObservation() {
+        return new ObjectMetrics<>(ParserMetrics.class, this);
+    }
+
+    @Override public long getInputChunks() { return inputChunks; }
+    @Override public long getInputBytes() { return inputBytes; }
+    @Override public long getOutputFrames() { return outputFrames; }
+    @Override public long getOutputBytes() { return outputBytes; }
+    @Override public long getParseErrors() { return parseErrors; }
+    @Override public long getDiscardOperations() { return discardOperations; }
+    @Override public long getDiscardedBytes() { return discardedBytes; }
+    @Override public long getIdleResets() { return idleResets; }
+    @Override public long getUnparsedResets() { return unparsedResets; }
+    @Override public long getBufferOverflows() { return bufferOverflows; }
+    @Override public int getBufferedBytes() { return bufferedBytes; }
+    @Override public int getBufferCapacity() { return bufferCapacity; }
+    @Override public Long getUnparsedSince() { long time = firstUnconsumedTime; return time == 0 ? null : time; }
+    @Override public Long getLastFailureTime() { long time = lastFailureTime; return time == 0 ? null : time; }
+    @Override public String getLastFailureReason() { return lastFailureReason; }
+
+    private void failure(String reason) {
+        lastFailureReason = reason;
+        lastFailureTime = System.currentTimeMillis();
+    }
+
+    private void discarded(int size) {
+        if (size > 0) {
+            discardOperations++;
+            discardedBytes += size;
+        }
+    }
 
     protected AbstractMessageParser() {
         this(DEFAULT_MAX_CUMULATION_BYTES, 0L, 0, Monitor.noop(), null);
@@ -141,11 +189,35 @@ public abstract class AbstractMessageParser implements MessageParser {
         if (!payload.isReadable()) {
             return List.of();
         }
+        inputChunks++;
+        inputBytes += payload.readableBytes();
+        long overflowsBefore = bufferOverflows;
+        try {
+            List<? extends EncodedMessage> result = parse(message);
+            outputFrames += result.size();
+            for (EncodedMessage frame : result) outputBytes += frame.getPayload().readableBytes();
+            return result;
+        } catch (RuntimeException | Error error) {
+            parseErrors++;
+            if (bufferOverflows == overflowsBefore) failure("exception");
+            throw error;
+        } finally {
+            bufferedBytes = cumulation == null ? 0 : cumulation.readableBytes();
+            bufferCapacity = cumulation == null ? 0 : cumulation.capacity();
+        }
+    }
+
+    private List<? extends EncodedMessage> parse(EncodedMessage message) {
+        ByteBuf payload = message.getPayload();
         Logger logger = monitor.logger();
         // 兜底: 空闲超时 — 若已有未解析数据且超过 maxIdleMs 未消费, 丢弃累积缓冲区
         if (cumulation != null && cumulation.isReadable() && maxIdleMs > 0 && firstUnconsumedTime > 0) {
             long now = System.currentTimeMillis();
             if (now - firstUnconsumedTime >= maxIdleMs) {
+
+                idleResets++;
+                discarded(cumulation.readableBytes());
+                failure("idleTimeout");
 
                 logger.info("parser.idle.reset", cumulation.readableBytes(), ByteBufUtil.hexDump(cumulation));
 
@@ -158,6 +230,9 @@ public abstract class AbstractMessageParser implements MessageParser {
         int incoming = payload.readableBytes();
         int existing = (cumulation == null || !cumulation.isReadable()) ? 0 : cumulation.readableBytes();
         if ((long) existing + (long) incoming > maxCumulationBytes) {
+
+            bufferOverflows++;
+            failure("bufferOverflow");
 
             logger.warn("parser.out_of_buffer", existing + incoming, maxCumulationBytes);
 
@@ -208,6 +283,9 @@ public abstract class AbstractMessageParser implements MessageParser {
         } else {
             // 兜底: 未解析长度上限 — 若剩余未解析数据超过阈值, 丢弃整段缓冲区
             if (maxUnparsedBytes > 0 && cumulation.readableBytes() >= maxUnparsedBytes) {
+                unparsedResets++;
+                discarded(cumulation.readableBytes());
+                failure("unparsedLimit");
                 logger.warn("parser.unparsed.reset", maxUnparsedBytes, cumulation.readableBytes());
                 cumulation.release();
                 cumulation = null;
@@ -272,6 +350,7 @@ public abstract class AbstractMessageParser implements MessageParser {
      * @param discarded 被丢弃的数据切片, 为只读且仅当前调用栈有效.
      */
     protected void notifyDiscard(ByteBuf discarded) {
+        if (discarded != null) discarded(discarded.readableBytes());
         if (discardListener != null && discarded != null && discarded.isReadable()) {
             discardListener.accept(discarded);
         }
@@ -280,9 +359,12 @@ public abstract class AbstractMessageParser implements MessageParser {
     @Override
     public synchronized void dispose() {
         disposed = true;
+        if (observation != null) observation.dispose();
         if (cumulation != null) {
             cumulation.release();
             cumulation = null;
         }
+        bufferedBytes = bufferCapacity = 0;
+        firstUnconsumedTime = 0;
     }
 }
