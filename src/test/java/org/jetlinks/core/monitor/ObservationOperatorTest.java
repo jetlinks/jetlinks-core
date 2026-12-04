@@ -5,6 +5,9 @@ import org.jetlinks.core.monitor.observation.*;
 import org.jetlinks.core.monitor.recorder.*;
 import org.junit.Test;
 import org.reactivestreams.Publisher;
+import org.reactivestreams.Subscription;
+import reactor.core.CoreSubscriber;
+import reactor.core.Scannable;
 import reactor.core.publisher.*;
 import reactor.test.StepVerifier;
 import reactor.test.util.RaceTestUtils;
@@ -14,6 +17,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.Assert.*;
 
@@ -37,6 +41,66 @@ public class ObservationOperatorTest {
             StepVerifier.create(mono).expectNext(7).verifyComplete();
             StepVerifier.create(flux).expectNext(1, 2).verifyComplete();
         } finally { Hooks.resetOnEachOperator("observation-test"); }
+    }
+
+    @Test
+    public void directSubscriptionsReadContextWithPropagationEnabledAfterAssembly() {
+        for (boolean automatic : new boolean[]{false, true}) {
+            var records = new RecordingTestSupport.TestRecorder();
+            var context = Context.of(Recorder.class, records, "actor", "alice");
+            var mono = Observations.observeMono("direct.mono", () -> Mono.deferContextual(current -> {
+                assertEquals("alice", current.get("actor"));
+                assertTrue(ObservationReference.current(current).isPresent());
+                return Mono.just(7);
+            }));
+            var flux = Observations.observeFlux("direct.flux", () -> Flux.deferContextual(current -> {
+                assertEquals("alice", current.get("actor"));
+                assertTrue(ObservationReference.current(current).isPresent());
+                return Flux.just(1, 2);
+            }));
+            if (automatic) Hooks.enableAutomaticContextPropagation();
+            try {
+                var values = new ArrayList<Integer>();
+                var failure = new AtomicReference<Throwable>();
+                for (boolean single : new boolean[]{true, false}) {
+                    var subscriber = new BaseSubscriber<Integer>() {
+                        @Override public Context currentContext() { return context; }
+                        @Override protected void hookOnNext(Integer value) { values.add(value); }
+                        @Override protected void hookOnError(Throwable error) { failure.set(error); }
+                    };
+                    if (single) mono.subscribe(subscriber);
+                    else flux.subscribe(subscriber);
+                }
+                assertNull(failure.get());
+                assertEquals(List.of(7, 1, 2), values);
+                assertEquals(2, records.records.size());
+            } finally { if (automatic) Hooks.disableAutomaticContextPropagation(); }
+        }
+    }
+
+    @Test
+    public void diagnosticsExposeTheSubscriberRelationshipsWithoutCopyingContext() {
+        var sourceSubscriber = new AtomicReference<CoreSubscriber<? super Integer>>();
+        var sourceSubscription = new AtomicReference<Subscription>();
+        Mono<Integer> source = new Mono<>() {
+            @Override public void subscribe(CoreSubscriber<? super Integer> actual) {
+                sourceSubscriber.set(actual);
+                var subscription = Operators.scalarSubscription(actual, 7);
+                sourceSubscription.set(subscription);
+                actual.onSubscribe(subscription);
+            }
+        };
+        var records = new RecordingTestSupport.TestRecorder();
+        var mono = Observations.observeMono(records, "scan.mono", () -> source);
+        var flux = Observations.observeFlux(records, "scan.flux", () -> source.flux());
+        assertTrue(Scannable.from(mono).isScanAvailable());
+        assertTrue(Scannable.from(flux).isScanAvailable());
+        StepVerifier.create(mono.doOnNext(value -> {
+                var scan = Scannable.from(sourceSubscriber.get());
+                assertTrue(scan.isScanAvailable());
+                assertNotNull(scan.scan(Scannable.Attr.ACTUAL));
+                assertSame(sourceSubscription.get(), scan.scan(Scannable.Attr.PARENT));
+            })).expectNext(7).verifyComplete();
     }
 
     @Test

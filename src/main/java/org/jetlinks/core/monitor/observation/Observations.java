@@ -10,6 +10,7 @@ import reactor.core.CorePublisher;
 import reactor.core.CoreSubscriber;
 import reactor.core.Disposable;
 import reactor.core.Exceptions;
+import reactor.core.Scannable;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.publisher.Operators;
@@ -213,7 +214,7 @@ public final class Observations {
         return ObservedFlux.create(recorder, spec, input, operation);
     }
 
-    private static final class ObservedMono<I, O> extends Mono<O> {
+    private static final class ObservedMono<I, O> extends Mono<O> implements Supplier<Mono<O>>, Scannable {
         private final Recorder recorder;
         private final ObservationSpec<I, O> spec;
         private final I input;
@@ -221,7 +222,8 @@ public final class Observations {
 
         private static <I, O> Mono<O> create(Recorder recorder, ObservationSpec<I, O> spec, I input,
                                             Function<? super I, ? extends Mono<O>> operation) {
-            return onAssembly(new ObservedMono<>(recorder, spec, input, operation));
+            // 在订阅时适配，保留组装后启用的Reactor上下文传播能力。
+            return Mono.defer(new ObservedMono<>(recorder, spec, input, operation));
         }
 
         private ObservedMono(Recorder recorder, ObservationSpec<I, O> spec, I input,
@@ -233,12 +235,24 @@ public final class Observations {
         }
 
         @Override
+        public Mono<O> get() {
+            return Mono.fromDirect(this);
+        }
+
+        @Override
         public void subscribe(CoreSubscriber<? super O> actual) {
             Observations.subscribe(recorder, spec, input, operation, actual, true);
         }
+
+        @Override
+        public Object scanUnsafe(Attr key) {
+            if (key == Attr.NAME) return spec.action();
+            if (key == Attr.RUN_STYLE) return Attr.RunStyle.SYNC;
+            return null;
+        }
     }
 
-    private static final class ObservedFlux<I, O> extends Flux<O> {
+    private static final class ObservedFlux<I, O> extends Flux<O> implements Supplier<Flux<O>>, Scannable {
         private final Recorder recorder;
         private final ObservationSpec<I, O> spec;
         private final I input;
@@ -246,7 +260,7 @@ public final class Observations {
 
         private static <I, O> Flux<O> create(Recorder recorder, ObservationSpec<I, O> spec, I input,
                                             Function<? super I, ? extends Flux<O>> operation) {
-            return onAssembly(new ObservedFlux<>(recorder, spec, input, operation));
+            return Flux.defer(new ObservedFlux<>(recorder, spec, input, operation));
         }
 
         private ObservedFlux(Recorder recorder, ObservationSpec<I, O> spec, I input,
@@ -258,8 +272,20 @@ public final class Observations {
         }
 
         @Override
+        public Flux<O> get() {
+            return Flux.from(this);
+        }
+
+        @Override
         public void subscribe(CoreSubscriber<? super O> actual) {
             Observations.subscribe(recorder, spec, input, operation, actual, false);
+        }
+
+        @Override
+        public Object scanUnsafe(Attr key) {
+            if (key == Attr.NAME) return spec.action();
+            if (key == Attr.RUN_STYLE) return Attr.RunStyle.SYNC;
+            return null;
         }
     }
 
@@ -281,7 +307,7 @@ public final class Observations {
     }
 
     private static final class ObservationSubscriber<I, O> extends AtomicReference<Subscription>
-        implements CoreSubscriber<O>, Subscription {
+        implements CoreSubscriber<O>, Subscription, Scannable {
         private final CoreSubscriber<? super O> actual;
         private final Observation<O> observation;
         private final ObservationSpec<I, O> spec;
@@ -302,6 +328,14 @@ public final class Observations {
         @Override
         public Context currentContext() {
             return context;
+        }
+
+        @Override
+        public Object scanUnsafe(Attr key) {
+            if (key == Attr.ACTUAL) return actual;
+            if (key == Attr.PARENT) return get();
+            if (key == Attr.RUN_STYLE) return Attr.RunStyle.SYNC;
+            return null;
         }
 
         @Override
