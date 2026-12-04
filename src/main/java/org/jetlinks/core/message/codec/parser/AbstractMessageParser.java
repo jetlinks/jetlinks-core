@@ -89,7 +89,7 @@ public abstract class AbstractMessageParser implements MessageParser, ParserMetr
 
     private volatile boolean disposed;
 
-    private volatile ObjectMetrics<?> observation;
+    private final long observationId = ObjectMetrics.newInstanceId();
     private volatile long inputChunks, inputBytes, outputFrames, outputBytes, parseErrors;
     private volatile long discardOperations, discardedBytes, idleResets, unparsedResets, bufferOverflows;
     private volatile int bufferedBytes, bufferCapacity;
@@ -97,14 +97,13 @@ public abstract class AbstractMessageParser implements MessageParser, ParserMetr
     private volatile String lastFailureReason;
 
     @Override
-    public synchronized ObjectMetrics<?> observation() {
-        if (observation == null && !disposed) observation = createObservation();
-        return observation;
+    public ObjectMetrics<?> observation() {
+        return disposed ? null : createObservation();
     }
 
-    /** 子类可挂载协议自身的只读子视图；该方法仅在首次请求观测时调用。 */
+    /** 每次请求创建临时引用，定义共享；子类可附加自身的临时子视图，不在parser内缓存引用。 */
     protected ObjectMetrics<?> createObservation() {
-        return new ObjectMetrics<>(ParserMetrics.class, this);
+        return new ObjectMetrics<>(ParserMetrics.class, this, observationId);
     }
 
     @Override public long getInputChunks() { return inputChunks; }
@@ -359,7 +358,6 @@ public abstract class AbstractMessageParser implements MessageParser, ParserMetr
     @Override
     public synchronized void dispose() {
         disposed = true;
-        if (observation != null) observation.dispose();
         if (cumulation != null) {
             cumulation.release();
             cumulation = null;

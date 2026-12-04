@@ -16,7 +16,7 @@ import java.util.Map;
 @Schema(title = "对象指标快照", description = "本次读取的弱一致值与可选描述，不含运行对象、读取器、报文或异常实例")
 public record MetricSnapshot(
     @Schema(title = "观测范围", description = "所属对象内的范围或子视图名称，不表示设备归属或全局唯一身份") String scope,
-    @Schema(title = "观测实例标识", description = "同一观测实例保持稳定，实例重建后变化；不能跨不同实例串接累计或速率基线") String instanceId,
+    @Schema(title = "观测实例标识", description = "所观测运行实例的稳定标识，临时引用重建不改变；owner替换后变化，不能跨实例串接累计或速率基线") String instanceId,
     @Schema(title = "采样时间", description = "本次读取的epoch毫秒时间，不表示跨节点一致时刻") long sampledAt,
     @Schema(title = "指标读取结果", description = "按指标ID索引，仅包含投影选中的指标；每项单独判断available") Map<String, Value> values,
     @JsonInclude(JsonInclude.Include.NON_EMPTY)

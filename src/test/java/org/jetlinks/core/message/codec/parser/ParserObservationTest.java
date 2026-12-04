@@ -48,6 +48,25 @@ public class ParserObservationTest {
         finally { buffer.release(); }
     }
 
+    @Test public void parserReferencesAreTemporaryWhileIdentityAndDefinitionsRemainStable() {
+        Parser parser = new Parser(16, 0, 0);
+        var first = parser.observation();
+        try {
+            var frames = input(parser, 0x7e, 1, 2);
+            frames.forEach(frame -> frame.getPayload().release());
+            var second = parser.observation();
+            assertNotSame(first, second);
+            assertSame(first.getDefinition(), second.getDefinition());
+            var before = first.sample("parser");
+            var after = second.sample("parser");
+            assertEquals(before.instanceId(), after.instanceId());
+            assertEquals(1L, after.values().get("outputFrames").value());
+            first.dispose();
+            assertEquals(1L, parser.observation().sample("parser").values().get("outputFrames").value());
+        } finally { parser.dispose(); }
+        assertNull(parser.observation());
+    }
+
     @Test public void detectedParserReplacementPreservesTheWrapperAndChangesOnlyTheSelectedIdentity() {
         Parser first = new Parser(16, 0, 0);
         var detected = new DetectedMessageParser(first);
@@ -56,16 +75,19 @@ public class ParserObservationTest {
         Parser second = new Parser(16, 0, 0);
         try {
             detected.update(second);
-            assertTrue(first.observation().isDisposed());
+            assertNull(first.observation());
             var frames = input(detected, 0x7e, 1, 2);
             frames.forEach(frame -> frame.getPayload().release());
-            var after = root.sample("detected", List.of("selected.outputFrames"));
+            var currentRoot = detected.observation();
+            assertNotSame(root, currentRoot);
+            var after = currentRoot.sample("detected", List.of("selected.outputFrames"));
             assertEquals(before.instanceId(), after.instanceId());
             assertNotEquals(before.observations().get("selected").instanceId(), after.observations().get("selected").instanceId());
             assertEquals(1L, after.observations().get("selected").values().get("outputFrames").value());
         } finally { detected.dispose(); }
-        assertTrue(root.isDisposed());
-        assertTrue(second.observation().isDisposed());
+        assertNull(detected.observation());
+        assertTrue(root.sample("detected").observations().isEmpty());
+        assertNull(second.observation());
     }
 
     @Test public void failedOptionalObserverDoesNotPreventUsingTheSelectedParser() {
@@ -171,9 +193,8 @@ public class ParserObservationTest {
             input(idle, 0x7e);
             assertEquals(1, idle.getIdleResets());
             assertEquals(1, idle.getDiscardedBytes());
-            var view = idle.observation();
             idle.dispose();
-            assertTrue(view.isDisposed());
+            assertNull(idle.observation());
             assertTrue(input(idle, 0x7e).isEmpty());
             assertEquals(0, idle.getBufferedBytes());
         } finally { idle.dispose(); }

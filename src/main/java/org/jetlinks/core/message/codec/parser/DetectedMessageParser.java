@@ -3,7 +3,6 @@ package org.jetlinks.core.message.codec.parser;
 import org.jetlinks.core.message.codec.EncodedMessage;
 import org.jetlinks.core.message.codec.MessageParser;
 import org.jetlinks.core.monitor.metrics.ObjectMetrics;
-import org.jetlinks.core.monitor.metrics.MetricRegistration;
 import reactor.core.Disposable;
 import reactor.core.Disposables;
 
@@ -12,8 +11,7 @@ import java.util.List;
 public class DetectedMessageParser implements MessageParser {
 
     final Disposable.Swap delegate = Disposables.swap();
-    private volatile ObjectMetrics<MessageParser> observation;
-    private MetricRegistration selectedObservation;
+    private final long observationId = ObjectMetrics.newInstanceId();
 
     public DetectedMessageParser(MessageParser parser) {
         update(parser);
@@ -21,65 +19,28 @@ public class DetectedMessageParser implements MessageParser {
 
     @Override
     public List<? extends EncodedMessage> handle(EncodedMessage message) {
-        if (delegate.get() instanceof MessageParser parser) {
-            return parser.handle(message);
-        }
+        if (delegate.get() instanceof MessageParser parser) return parser.handle(message);
         return List.of();
     }
 
-
     public void update(MessageParser parser) {
         delegate.update(parser);
-        refreshObservation();
     }
 
-    /** Wrapper identity is stable; the selected child's identity changes with its actual parser instance. */
+    /** 每次读取创建临时引用；包装器编号稳定，selected按采样时的实际parser获取。 */
     @Override
     public ObjectMetrics<?> observation() {
-        if (observation == null && !delegate.isDisposed()) {
-            synchronized (this) {
-                if (observation == null && !delegate.isDisposed())
-                    observation = new ObjectMetrics<>(MessageParser.class, this);
-            }
-            refreshObservation();
-        }
-        return observation;
-    }
-
-    private void refreshObservation() {
-        ObjectMetrics<MessageParser> view = observation;
-        if (view == null) return;
-        Disposable current = delegate.get();
-        ObjectMetrics<?> selected = null;
-        try {
-            if (current instanceof MessageParser parser) selected = parser.observation();
-        } catch (Throwable error) {
-            reactor.core.Exceptions.throwIfFatal(error);
-        }
-        synchronized (this) {
-            if (view != observation || view.isDisposed() || current != delegate.get()) return;
-            if (selectedObservation != null) selectedObservation.dispose();
-            selectedObservation = null;
-            try {
-                if (selected != null) selectedObservation = view.observe("selected", selected);
-            } catch (Throwable error) {
-                reactor.core.Exceptions.throwIfFatal(error);
-                // Optional observer failures leave unknown values without changing the business parser.
-            }
-        }
+        if (delegate.isDisposed()) return null;
+        var view = new ObjectMetrics<>(MessageParser.class, this, observationId);
+        view.observeSource("selected", () -> {
+            var current = delegate.get();
+            return current instanceof MessageParser parser ? parser.observation() : null;
+        });
+        return view;
     }
 
     @Override
     public void dispose() {
-        // Delegate lifecycle callbacks may re-enter the wrapper; never hold its observer lock while invoking them.
-        try {
-            delegate.dispose();
-        } finally {
-            synchronized (this) {
-                if (selectedObservation != null) selectedObservation.dispose();
-                selectedObservation = null;
-                if (observation != null) observation.dispose();
-            }
-        }
+        delegate.dispose();
     }
 }

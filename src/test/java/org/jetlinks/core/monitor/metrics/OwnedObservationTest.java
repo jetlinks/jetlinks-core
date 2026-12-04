@@ -18,6 +18,85 @@ import static org.junit.Assert.*;
 public class OwnedObservationTest {
     public interface View { @Gauge long getValue(); }
 
+    public static class LazyOwner implements View, ObjectMetricsSource {
+        final long identity = ObjectMetrics.newInstanceId();
+        int references, reads;
+        @Override public long getValue() { reads++; return 7; }
+        @Override public ObjectMetrics<?> observation() {
+            references++;
+            return new ObjectMetrics<>(View.class, this, identity);
+        }
+    }
+
+    @Test public void lazyBindingsCreateReferencesOnlyWhenReadAndKeepTheOwnerIdentity() {
+        var parent = new ObjectMetrics<>(View.class, () -> 0);
+        var owner = new LazyOwner();
+        var registration = parent.observeSource("parser", owner);
+        assertEquals(0, owner.references);
+        var schema = parent.sample("connection", List.of(), true).observations().get("parser");
+        assertEquals(1, owner.references);
+        assertEquals(0, owner.reads);
+        var value = parent.sample("connection", List.of("parser.value")).observations().get("parser");
+        assertEquals(2, owner.references);
+        assertEquals(1, owner.reads);
+        assertEquals(schema.instanceId(), value.instanceId());
+        assertEquals(7L, value.values().get("value").value());
+        registration.dispose();
+        assertTrue(parent.sample("connection").observations().isEmpty());
+        assertEquals(2, owner.references);
+        assertEquals(7L, owner.observation().sample("parser").values().get("value").value());
+    }
+
+    @Test public void unavailableOrCyclicLazySourcesDoNotTurnUnknownChildrenIntoZeroReadings() {
+        var parent = new ObjectMetrics<>(View.class, () -> 0);
+        parent.observeSource("missing", () -> null);
+        parent.observeSource("failed", () -> { throw new IllegalStateException("temporarily unavailable"); });
+        parent.observeSource("cycle", () -> parent);
+        assertTrue(parent.sample("connection").observations().isEmpty());
+        parent.dispose();
+    }
+
+    @Test public void closedViewsKeepTheirSharedDefinitionWithoutReadingTheReleasedOwner() {
+        AtomicInteger reads = new AtomicInteger();
+        var view = new ObjectMetrics<>(View.class, () -> { reads.incrementAndGet(); return 7; });
+        var definition = view.getDefinition();
+        assertEquals(7L, view.sample("owner").values().get("value").value());
+        view.dispose();
+        var closed = view.sample("owner", null, true);
+        assertFalse(closed.values().get("value").available());
+        assertNull(closed.values().get("value").value());
+        assertEquals(1, reads.get());
+        assertSame(definition, view.getDefinition());
+        assertNotNull(closed.metadata());
+    }
+
+    @Test public void concurrentBindingReadsAndCloseDoNotReviveOldOwnersOrInvalidateReplacementHandles() throws Exception {
+        var parent = new ObjectMetrics<>(View.class, () -> 0);
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var writing = pool.submit(() -> {
+                for (int i = 0; i < 500; i++) {
+                    final long value = i;
+                    var old = parent.observe("parser", View.class, () -> value);
+                    var current = parent.observe("parser", View.class, () -> value + 1);
+                    old.dispose();
+                    assertTrue(old.isDisposed());
+                    assertFalse(current.isDisposed());
+                    current.dispose();
+                }
+                parent.dispose();
+            });
+            var reading = pool.submit(() -> {
+                for (int i = 0; i < 1000; i++) parent.sample("connection", List.of("parser.value"));
+            });
+            writing.get(10, java.util.concurrent.TimeUnit.SECONDS);
+            reading.get(10, java.util.concurrent.TimeUnit.SECONDS);
+            assertTrue(parent.isDisposed());
+            assertTrue(parent.sample("connection").observations().isEmpty());
+            assertFalse(parent.sample("connection").values().get("value").available());
+        } finally { pool.shutdownNow(); parent.dispose(); }
+    }
+
     @Test public void legacyConnectionReadsDoNotSampleAndExplicitReadsExportOnlyAProjectedSnapshot() {
         AtomicInteger reads = new AtomicInteger();
         AtomicInteger lookups = new AtomicInteger();
