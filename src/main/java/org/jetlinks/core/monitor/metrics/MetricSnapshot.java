@@ -1,6 +1,7 @@
 package org.jetlinks.core.monitor.metrics;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.io.Serializable;
 import java.util.Collections;
@@ -12,9 +13,16 @@ import java.util.Map;
  *
  * @since 1.3.3
  */
-public record MetricSnapshot(String scope, String instanceId, long sampledAt, Map<String, Value> values,
-                             @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<String, MetricSnapshot> observations,
-                             @JsonInclude(JsonInclude.Include.NON_NULL) Map<String, Object> metadata) implements Serializable {
+@Schema(title = "对象指标快照", description = "本次读取的弱一致值与可选描述，不含运行对象、读取器、报文或异常实例")
+public record MetricSnapshot(
+    @Schema(title = "观测范围", description = "所属对象内的范围或子视图名称，不表示设备归属或全局唯一身份") String scope,
+    @Schema(title = "观测实例标识", description = "同一观测实例保持稳定，实例重建后变化；不能跨不同实例串接累计或速率基线") String instanceId,
+    @Schema(title = "采样时间", description = "本次读取的epoch毫秒时间，不表示跨节点一致时刻") long sampledAt,
+    @Schema(title = "指标读取结果", description = "按指标ID索引，仅包含投影选中的指标；每项单独判断available") Map<String, Value> values,
+    @JsonInclude(JsonInclude.Include.NON_EMPTY)
+    @Schema(title = "子对象观测", description = "按子视图名称索引，各自保留实例身份；空投影仍可包含身份和所请求的描述") Map<String, MetricSnapshot> observations,
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @Schema(title = "指标元数据", description = "仅metadata=true时附带的只读描述；描述本身不表示已采样到值") Map<String, Object> metadata) implements Serializable {
 
     public MetricSnapshot {
         values = values.isEmpty() ? Collections.emptyMap() : Collections.unmodifiableMap(values);
@@ -32,7 +40,10 @@ public record MetricSnapshot(String scope, String instanceId, long sampledAt, Ma
     public Map<String, MetricSnapshot> getObservations() { return observations; }
     public Map<String, Object> getMetadata() { return metadata; }
 
-    public record Value(boolean available, Object value) implements Serializable {
+    @Schema(name = "MetricSnapshotValue", title = "单项指标读取结果")
+    public record Value(
+        @Schema(title = "读取是否可用", description = "true表示getter读取成功，零值和null均可能是有效值；false表示本次单项读取失败") boolean available,
+        @Schema(title = "读取值", description = "按指标元数据解释类型与单位；available=false时不可用，不能以零代替未知值", nullable = true) Object value) implements Serializable {
         private static final Value UNAVAILABLE = new Value(false, null);
 
         public boolean isAvailable() { return available; }

@@ -25,6 +25,25 @@ public class ConnectionMetricsAggregationTest {
     public interface Observed { @org.jetlinks.core.annotation.metric.Gauge long getValue(); }
 
     @Test
+    public void generatedDeviceMetadataIncludesTheNestedConnectionObservationContract() {
+        var result = (org.jetlinks.core.metadata.types.ObjectType) org.jetlinks.core.utils.MetadataUtils.parseType(
+            org.springframework.core.ResolvableType.forClass(org.jetlinks.core.device.session.DeviceSessionReadResult.class));
+        var sessions = (org.jetlinks.core.metadata.types.ArrayType) result.getProperty("sessions").orElseThrow().getValueType();
+        var session = (org.jetlinks.core.metadata.types.ObjectType) sessions.getElementType();
+        var connections = (org.jetlinks.core.metadata.types.ArrayType) session.getProperty("connections").orElseThrow().getValueType();
+        var connection = (org.jetlinks.core.metadata.types.ObjectType) connections.getElementType();
+        assertTrue(connection.getProperty("observation").isEmpty());
+        var metrics = (org.jetlinks.core.metadata.types.ObjectType) connection.getProperty("metrics").orElseThrow().getValueType();
+        assertEquals("固定连接统计可用", metrics.getProperty("available").orElseThrow().getName());
+        var observation = metrics.getProperty("observation").orElseThrow();
+        assertEquals("连接对象观测", observation.getName());
+        assertTrue(observation.getDescription().contains("parser"));
+        var snapshot = (org.jetlinks.core.metadata.types.ObjectType) observation.getValueType();
+        assertEquals("观测实例标识", snapshot.getProperty("instanceId").orElseThrow().getName());
+        assertTrue(snapshot.getProperty("sampledAt").orElseThrow().getDescription().contains("epoch毫秒"));
+    }
+
+    @Test
     public void oneSnapshotKeepsObservationAndUnknownMetricsButMultipleSnapshotsNeverMergeInstances() {
         var view = new org.jetlinks.core.monitor.metrics.ObjectMetrics<>(Observed.class, () -> 7);
         var observation = view.sample("connection");

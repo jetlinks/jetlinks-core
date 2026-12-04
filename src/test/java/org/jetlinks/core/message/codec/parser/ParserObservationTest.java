@@ -9,6 +9,30 @@ import java.util.List;
 import static org.junit.Assert.*;
 
 public class ParserObservationTest {
+    @Test public void generatedMetadataDescribesParserValuesAndPreservesTheirMetricSemantics() {
+        var definition = org.jetlinks.core.monitor.metrics.MetricSet.of(org.jetlinks.core.message.codec.ParserMetrics.class);
+        for (var metric : definition.getMetrics()) {
+            assertNotEquals(metric.getId(), metric.getMetadata().getName());
+            assertFalse(metric.getMetadata().getDescription().isBlank());
+        }
+        var input = definition.getMetadata().getProperty("inputBytes").orElseThrow();
+        assertEquals("long", input.getValueType().getId());
+        assertEquals("B", ((org.jetlinks.core.metadata.UnitSupported) input.getValueType()).getUnit().getSymbol());
+        var semantics = input.getExpand("metric").map(java.util.Map.class::cast).orElseThrow();
+        assertEquals("counter", semantics.get("kind"));
+        assertEquals("input", semantics.get("direction"));
+        Parser parser = new Parser(16, 0, 0);
+        try {
+            var snapshot = parser.observation().sample("parser", List.of(), true);
+            assertTrue(snapshot.values().isEmpty());
+            var metadata = new com.alibaba.fastjson.JSONObject(snapshot.metadata());
+            var field = metadata.getJSONArray("properties").toJavaList(com.alibaba.fastjson.JSONObject.class)
+                .stream().filter(value -> "inputBytes".equals(value.getString("id"))).findFirst().orElseThrow();
+            assertEquals("输入字节数", field.getString("name"));
+            assertTrue(field.getString("description").contains("单位字节"));
+        } finally { parser.dispose(); }
+    }
+
     static final class Parser extends AbstractMessageParser {
         Parser(int maximum, long idle, int unparsed) { super(maximum, idle, unparsed); }
         @Override protected void handle(ByteBuf data, List<ByteBuf> frames) {
