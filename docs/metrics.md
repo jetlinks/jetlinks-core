@@ -115,7 +115,7 @@ for (org.jetlinks.core.monitor.metrics.Metric metric : definition.getMetrics()) 
 或数组边界的 `@Gauge(unit = "nanoseconds")`，其余统计方式和文案沿用父契约。子契约须由实际 target 实现，
 不能将原始算法对象强转成业务子接口。耗时接口已经确定秒/纳秒/epoch毫秒，不对声明单位做隐式换算。
 
-名称与说明位于 core 既有资源目录，覆盖简体中文、繁体中文、英语、日语、韩语、德语、法语和西班牙语。
+名称与说明位于 core 既有资源目录，覆盖简体中文、繁体中文、英语、日语、韩语、德语、法语和西班牙语；parser观测、连接指标及会话观测请求/响应模型使用相同的契约属性资源键。
 繁体资源使用 `zh_Hant`，`zh-TW`、`zh-HK` 及显式 `zh-Hant` 通过标准 ResourceBundle 候选规则读取，
 不增加语言别名映射。继承 getter 或实现类重写 getter 均可回退到声明接口资源。
 定义仍按 ClassValue 共享，写入热路径没有新增字段、对象、反射或元数据解析。
