@@ -169,6 +169,16 @@ public abstract class AbstractMessageParser implements MessageParser {
             cumulation = payload.alloc().buffer(payload.readableBytes());
             cumulation.writeBytes(payload);
         } else {
+            if (cumulation.readerIndex() > 0) {
+                if (cumulation.refCnt() == 1) {
+                    cumulation.discardReadBytes();
+                } else {
+                    // 已输出的 retained slice 仍可被调用方持有，不能原地覆盖。
+                    ByteBuf unread = cumulation.copy();
+                    cumulation.release();
+                    cumulation = unread;
+                }
+            }
             cumulation.ensureWritable(payload.readableBytes());
             cumulation.writeBytes(payload);
         }
@@ -176,11 +186,12 @@ public abstract class AbstractMessageParser implements MessageParser {
         List<ByteBuf> frames = new LinkedList<>();
 
         // 参考 Netty ByteToMessageDecoder 的循环解析逻辑:
-        // 只要每次调用子类 handle 都能输出新的帧, 就继续尝试解析.
+        // 产帧或丢弃字节均表示有进展，只有两者都没有时才等待更多数据。
         while (cumulation.isReadable()) {
             int outSize = frames.size();
+            int readerIndex = cumulation.readerIndex();
             handle(cumulation, frames);
-            if (frames.size() == outSize) {
+            if (frames.size() == outSize && cumulation.readerIndex() == readerIndex) {
                 // 本次未解析出新帧, 说明需要更多数据
                 if (firstUnconsumedTime == 0) {
                     firstUnconsumedTime = System.currentTimeMillis();
