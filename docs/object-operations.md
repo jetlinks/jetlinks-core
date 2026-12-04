@@ -169,7 +169,9 @@ supports [PR #51](https://github.com/jetlinks/jetlinks-supports/pull/51)；初�
 
 语义键及类型化读取集中在 core.metadata.MetadataSemantics；不向 Metadata 基础接口堆叠各类语义 getter，也不再维护一份语义状态。
 
-Java 声明复用 `MetadataUtils` 的组合注解解析：`@SemanticRole` 声明字段角色，`@SemanticTypes` 声明模型角色，`@FunctionSemantics` 在命令类或处理方法上显式声明 query/action；未声明的功能保持未知。枚举值映射为标准字符串或数组，未知扩展词仍可通过原 `@Expands/@Attr` 使用。`@GraphSubject` 只标记结果所属对象，不隐含记录 identity；记录自身 ID 应独立声明。带语义注解的字段仍需非隐藏 `@Schema`，不能通过展示注解意外公开私有字段。
+Java 声明复用 `MetadataUtils` 的组合注解解析：`@SemanticRole` 声明字段角色，`@SemanticTypes` 声明模型角色，`@SemanticId` 引用领域概念，`@FunctionSemantics` 和 `@EventSemantics` 声明功能及事件语义，`@Observation` 声明采样时间与质量，`@PropertyReference` 声明对象引用，`@Presentation` 声明主值等展示含义。未声明的功能保持未知，枚举值映射为标准字符串或数组。`@GraphSubject` 只标记结果所属对象，不隐含记录 identity；记录自身 ID 应独立声明。带语义注解的字段仍需非隐藏 `@Schema`，不能通过展示注解意外公开私有字段。
+
+业务模型和业务组合注解禁止直接使用 `@Expands/@Attr` 声明本体语义键，包括 `semanticRole`、`semanticTypes`、`semanticId`、`functionKind`、`eventKind`、`graphSubject`、`presentation` 和 `reference` 等；必须使用 core 已有的统一注解。确有缺口时先完善所属通用定义，不在业务模块另建同义声明。统一注解内部仍通过 `Expands` 编码原物模型扩展；动态模型沿 `MetadataSemantics` 等正式构造 API 声明。原 JSON/codec 中的未知扩展词继续保留，该传输兼容能力不作为业务直接手写语义注解的入口。
 
 `@Presentation(primary=true, observedAt="sampleTime")` 将主值绑定到实际采样时间字段，允许多主值；不使用查询时间代替采样时间。`observedAt` 支持最多 8 段的对象路径，目标必须是 date/long。可选空值通过 `@Attr(ignoreEmpty=true)` 省略，false/0 保留；不增加旧字段的空默认键。`MetadataSemantics.validateOutput` 拒绝多主体、无效时间路径和已知语义冲突；相同声明可合并。原物模型 JSON/codec/RPC 继续承载这些元数据，不建立平行扫描器或传输模型。
 

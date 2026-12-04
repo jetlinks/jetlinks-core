@@ -1,8 +1,6 @@
 package org.jetlinks.core.metadata;
 
 import org.jetlinks.core.annotation.GraphSubject;
-import org.jetlinks.core.annotation.Attr;
-import org.jetlinks.core.annotation.Expands;
 import org.jetlinks.core.annotation.SemanticRole;
 import org.jetlinks.core.annotation.SemanticTypes;
 import org.jetlinks.core.annotation.command.FunctionSemantics;
@@ -17,6 +15,7 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 import static java.lang.annotation.ElementType.METHOD;
+import static java.lang.annotation.ElementType.FIELD;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.util.Map;
@@ -93,11 +92,18 @@ public class PresentationAnnotationsTest {
     }
 
     @Test
-    public void should_preserve_unknown_roles_and_multiple_primary_fields() {
+    public void should_preserve_unknown_roles_from_json_and_multiple_primary_fields() {
         var output = (org.jetlinks.core.metadata.types.ObjectType) MetadataUtils.parseType(ResolvableType.forClass(OpenVocabulary.class));
-        assertEquals("domain:reading", output.getProperty("first").orElseThrow().getExpands().get("semanticRole"));
-        assertEquals(2, output.getProperties().size());
-        MetadataSemantics.validateOutput(output);
+        var json = output.toJson();
+        for (Object item : json.getJSONArray("properties")) {
+            var field = (com.alibaba.fastjson.JSONObject) item;
+            if ("first".equals(field.getString("id"))) field.getJSONObject("expands").put("semanticRole", "domain:reading");
+        }
+        var decoded = new org.jetlinks.core.metadata.types.ObjectType();
+        decoded.fromJson(com.alibaba.fastjson.JSON.parseObject(json.toJSONString()));
+        assertEquals("domain:reading", decoded.getProperty("first").orElseThrow().getExpands().get("semanticRole"));
+        assertEquals(2, decoded.getProperties().size());
+        MetadataSemantics.validateOutput(decoded);
     }
 
     @Test
@@ -158,7 +164,7 @@ public class PresentationAnnotationsTest {
     }
 
     public static class SplitPresentation {
-        @Schema @Expands(key = "presentation", value = @Attr(key = "observedAt", value = "sampledAt"))
+        @Schema @org.jetlinks.core.annotation.Observation(observedAt = "sampledAt")
         private double value;
         @Schema private long sampledAt;
         @Presentation(primary = true)
@@ -208,17 +214,21 @@ public class PresentationAnnotationsTest {
     public static class Unclassified extends AbstractCommand<String, Unclassified> {}
 
     public static class ConflictingRole {
-        @Schema @SemanticRole(PropertySemanticRole.result) @Expands(@Attr(key = "semanticRole", value = "status"))
+        @Schema @SemanticRole(PropertySemanticRole.result) @StatusRole
         private String value;
     }
     public static class ConflictingRoleReversed {
-        @Schema @Expands(@Attr(key = "semanticRole", value = "status")) @SemanticRole(PropertySemanticRole.result)
+        @Schema @StatusRole @SemanticRole(PropertySemanticRole.result)
         private String value;
     }
     public static class TwoSubjects {
         @Schema @GraphSubject private String first;
         @Schema @GraphSubject private String second;
     }
+    @Target(FIELD)
+    @Retention(RetentionPolicy.RUNTIME)
+    @SemanticRole(PropertySemanticRole.status)
+    public @interface StatusRole {}
     public static class InvalidTime {
         @Schema @Presentation(primary = true, observedAt = "name") private double value;
         @Schema private String name;
@@ -227,7 +237,7 @@ public class PresentationAnnotationsTest {
         @GraphSubject private String subject;
     }
     public static class OpenVocabulary {
-        @Schema @Presentation(primary = true) @Expands(@Attr(key = "semanticRole", value = "domain:reading"))
+        @Schema @Presentation(primary = true)
         private double first;
         @Schema @Presentation(primary = true) private double second;
     }
