@@ -20,6 +20,21 @@ import static org.junit.Assert.*;
 
 public class MetadataSemanticsTest {
 
+    @Test
+    public void valueKindsPreserveSourceVocabularyAndRejectConflictingDeclarations() {
+        var property = MetadataSemantics.withPropertyRole(
+            SimplePropertyMetadata.of("quantity", "Quantity", LongType.GLOBAL), PropertySemanticRole.result);
+        assertTrue(MetadataSemantics.valueKind(property).isEmpty());
+        assertSame(property, MetadataSemantics.withValueKind(property, "domain:available"));
+        var decoded = new SimplePropertyMetadata();
+        decoded.fromJson(JSON.parseObject(property.toJson().toJSONString()));
+        assertEquals("domain:available", MetadataSemantics.valueKind(decoded).orElseThrow());
+        assertEquals(PropertySemanticRole.result, MetadataSemantics.propertyRole(decoded).orElseThrow());
+        assertSame(decoded, MetadataSemantics.withValueKind(decoded, "domain:available"));
+        assertThrows(I18nSupportException.class, () -> MetadataSemantics.withValueKind(decoded, "forecast"));
+        assertEquals("domain:available", MetadataSemantics.valueKind(decoded).orElseThrow());
+    }
+
     static class TemperatureReading {
         @org.jetlinks.core.annotation.SemanticId("urn:example:temperature")
         @org.jetlinks.core.annotation.SemanticRole(PropertySemanticRole.result)

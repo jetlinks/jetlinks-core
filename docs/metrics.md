@@ -134,6 +134,8 @@ population 不构成全局互斥状态机。未完成请求可包含等待与运
 
 平台的观测数据、测量活动、属性定义、结果和来源身份继续沿现有 SemanticType/PropertySemanticRole 区分，不自动等同于 SOSA/PROV 类型，也不由元数据虚构活动、全局身份或因果关系。
 
+值的性质通过 `MetadataSemantics.withValueKind(metadata, kind)` 在 `expands.valueKind` 声明，例如预测值与实际值；`valueKind(metadata)` 保留来源的完整词汇，未声明时为空。它与字段角色、单位、采样时间独立，目录可据此区分可比较的来源；不根据名称推断，不自动转换成实时值。同一声明重复合并保持幂等，冲突沿通用元数据合并规则报错。
+
 ## 国际化
 
 中立定义在 `expands.i18nKeys` 保存稳定资源键列表，不保存 Class、Method 或 Locale。属性键沿用 `{声明契约全名}.{属性ID}`，名称优先相同键加 `.title`；还支持父声明与组合注解全名的共享资源回退。即使 getter 只有 `@Counter`，也可通过契约属性的 `.title` 键提供名称；无翻译时保留默认说明或属性 ID。

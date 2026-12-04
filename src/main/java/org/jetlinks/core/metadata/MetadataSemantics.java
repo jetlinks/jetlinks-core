@@ -34,6 +34,7 @@ public final class MetadataSemantics {
 
     public static final String SEMANTIC_TYPES_KEY = "semanticTypes";
     public static final String SEMANTIC_ID_KEY = "semanticId";
+    public static final String VALUE_KIND_KEY = "valueKind";
     public static final String PROPERTY_ROLE_KEY = "semanticRole";
     public static final String FUNCTION_KIND_KEY = "functionKind";
     public static final String EVENT_KIND_KEY = "eventKind";
@@ -78,6 +79,7 @@ public final class MetadataSemantics {
         EVENT_KIND.getKey(), same(EVENT_KIND.getKey(), Objects::deepEquals),
         RELATION_SEMANTIC.getKey(), same(RELATION_SEMANTIC.getKey(), Objects::deepEquals),
         GRAPH_SUBJECT_KEY, same(GRAPH_SUBJECT_KEY, Objects::deepEquals),
+        VALUE_KIND_KEY, same(VALUE_KIND_KEY, Objects::deepEquals),
         REFERENCE_KEY, ExpandsMerge.object(Map.of(
             REFERENCE_TYPE_KEY, same(REFERENCE_KEY + "." + REFERENCE_TYPE_KEY, Objects::deepEquals),
             REFERENCE_RELATION_KEY, same(REFERENCE_KEY + "." + REFERENCE_RELATION_KEY, Objects::deepEquals),
@@ -137,6 +139,16 @@ public final class MetadataSemantics {
     /** @return 来源声明的领域概念引用；未声明为空，不根据字段名称猜测或访问外部术语服务 */
     public static Optional<String> semanticId(Metadata metadata) {
         return metadata.getExpand(SEMANTIC_ID_KEY).map(value -> text(value, SEMANTIC_ID_KEY));
+    }
+
+    /** 声明值的性质，例如 forecast 或来源自定义词；不改变字段角色、单位或实际采样时间。 */
+    public static <M extends Metadata> M withValueKind(M metadata, String kind) {
+        return declare(metadata, VALUE_KIND_KEY, text(kind, VALUE_KIND_KEY));
+    }
+
+    /** @return 来源完整词汇；未声明为空，不根据字段名称、角色或单位推断 */
+    public static Optional<String> valueKind(Metadata metadata) {
+        return metadata.getExpand(VALUE_KIND_KEY).map(kind -> text(kind, VALUE_KIND_KEY));
     }
 
     /** 声明关系大类，例如告警记录到设备为 about；分类不蕴含传递性或权限继承。 */
