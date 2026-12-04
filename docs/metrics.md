@@ -8,7 +8,9 @@
 
 `ObjectMetrics.observe(scope, existingView)` 挂载已有实例引用，不复制原始值或生成第二份实例身份。注册句柄只解除本次挂载，不关闭子 owner；重复挂载同一引用也按独立绑定代次解除。子视图不得形成环，不用于建立全局对象索引。`DetectedMessageParser` 用 `selected` 子视图跟随实际解析器切换，保留 wrapper 身份而更新被选实例身份；不在调用 delegate 生命周期或观测回调时持有 wrapper 的观测锁。
 
-设备沿现有会话索引调用 `DeviceSessionManager.getDeviceSessionObservations(DeviceSessionObservationRequest)`，请求包含设备 ID、属性投影和 metadata 标记。`properties=null` 读取全部值，空列表不读取 getter，`metadata=true` 才生成描述；例如 `parser.inputBytes` 或可切换解析器的 `parser.selected.inputBytes`。原会话查询不触发新采样，投影后的临时 `MetricSnapshot` 由 `DeviceConnectionInfo.observation` 返回，不传运行对象、读取器或 ByteBuf。
+设备沿现有会话索引调用 `DeviceSessionManager.getDeviceSessionObservations(DeviceSessionObservationRequest)`，请求包含设备 ID、属性投影和 metadata 标记。`properties=null` 读取全部值，空列表不读取 getter，`metadata=true` 才生成描述；例如 `parser.inputBytes` 或可切换解析器的 `parser.selected.inputBytes`。原会话查询不触发新采样，投影后的临时 `MetricSnapshot` 统一由 `ConnectionMetricsInfo.observation` 返回，即 `connections[].metrics.observation`，不传运行对象、读取器或 ByteBuf。
+
+显式查询在连接统计的副本上附加观测，不修改来源可能复用的 DTO。只有观测、没有连接统计时，`metrics.available=false`，固定数值字段不得解释为已采样的零；旧来源未携带该字段时按原快照存在语义读取，默认 true。单连接派生汇总保留既有观测快照，多连接汇总不合并观测树，按连接明细保留实例身份；多连接缺少固定统计时仍返回未知。紧凑会话统计只保留可用固定指标，不携带连接观测树；未知固定统计仍省略，既有二进制格式不变。所有已发布构造器保持，采样、RPC 与 HTTP 使用同一响应结构。
 
 本地及集群实现保留节点覆盖：旧节点未提供新 RPC、部分输出后错误与成功无会话分别表达，不把缺失补零。完整性只相对于已发现的服务，非跨节点事务快照。设备资产授权由原调用入口负责，连接可由多个逻辑设备共享，连接级累计不应复制为每台设备自身错误或终身累计。
 

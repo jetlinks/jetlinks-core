@@ -8,6 +8,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.jetlinks.core.device.session.DeviceConnectionInfo;
 import org.jetlinks.core.message.codec.EncodedMessage;
 import org.jetlinks.core.server.ClientConnection;
+import org.jetlinks.core.server.ConnectionMetrics;
+import org.jetlinks.core.server.ConnectionMetricsInfo;
+import org.jetlinks.core.server.ConnectionMetricsRecorder;
 import reactor.core.publisher.Mono;
 import reactor.core.publisher.Flux;
 import static org.junit.Assert.*;
@@ -29,16 +32,45 @@ public class OwnedObservationTest {
             @Override public boolean isAlive() { return true; }
             @Override public ObjectMetrics<?> observation() { lookups.incrementAndGet(); return view; }
         };
-        assertNull(DeviceConnectionInfo.of(connection).getObservation());
+        assertNull(DeviceConnectionInfo.of(connection).getMetrics());
         assertEquals(0, lookups.get());
-        var schema = DeviceConnectionInfo.of(connection, List.of(), true).getObservation();
+        var metrics = DeviceConnectionInfo.of(connection, List.of(), true).getMetrics();
+        assertFalse(metrics.isAvailable());
+        var schema = metrics.getObservation();
         assertEquals(0, reads.get());
         assertNotNull(schema.metadata());
-        var value = DeviceConnectionInfo.of(connection, List.of("value"), false).getObservation();
+        var value = DeviceConnectionInfo.of(connection, List.of("value"), false).getMetrics().getObservation();
         assertEquals(1, reads.get());
         assertEquals(schema.instanceId(), value.instanceId());
         assertEquals(123L, value.values().get("value").value());
         assertNull(value.metadata());
+    }
+
+    @Test public void attachingObservationDoesNotMutateACachedConnectionSnapshot() {
+        var cached = new ConnectionMetricsInfo(10, 20, 1, 2, 3, 0, 0);
+        var view = new ObjectMetrics<>(View.class, () -> 7);
+        ClientConnection connection = new ClientConnection() {
+            @Override public java.net.InetSocketAddress address() { return null; }
+            @Override public Mono<Void> sendMessage(EncodedMessage message) { return Mono.empty(); }
+            @Override public Flux<EncodedMessage> receiveMessage() { return Flux.empty(); }
+            @Override public void disconnect() { }
+            @Override public boolean isAlive() { return true; }
+            @Override public ConnectionMetrics metrics() {
+                return new ConnectionMetricsRecorder() {
+                    @Override public ConnectionMetricsInfo toInfo() { return cached; }
+                };
+            }
+            @Override public ObjectMetrics<?> observation() { return view; }
+        };
+        var observed = DeviceConnectionInfo.of(connection, List.of("value"), false).getMetrics();
+        assertNotSame(cached, observed);
+        assertTrue(observed.isAvailable());
+        assertEquals(10, observed.getReadBytes());
+        assertEquals(7L, observed.getObservation().values().get("value").value());
+        assertNull(cached.getObservation());
+        var ordinary = DeviceConnectionInfo.of(connection).getMetrics();
+        assertSame(cached, ordinary);
+        assertNull(ordinary.getObservation());
     }
     @Test public void rebindingTheSameViewDoesNotLetAnOldHandleDetachTheNewBinding() {
         var parent = new ObjectMetrics<>(View.class, () -> 0);

@@ -5,8 +5,6 @@ import lombok.Setter;
 import org.jetlinks.core.server.ClientConnection;
 import org.jetlinks.core.server.ConnectionMetrics;
 import org.jetlinks.core.server.ConnectionMetricsInfo;
-import org.jetlinks.core.monitor.metrics.MetricSnapshot;
-import com.fasterxml.jackson.annotation.JsonInclude;
 import reactor.core.Scannable;
 
 import java.net.InetSocketAddress;
@@ -40,18 +38,18 @@ public class DeviceConnectionInfo {
      */
     private ConnectionMetricsInfo metrics;
 
-    /**
-     * 此连接实例的临时观测，可能由多个逻辑设备共享，不是设备终身累计。
-     * 仅显式观测查询填充；旧快照不增加采样开销。null 表示来源不支持。
-     */
-    @JsonInclude(JsonInclude.Include.NON_NULL)
-    private MetricSnapshot observation;
-
     public static DeviceConnectionInfo of(ClientConnection connection, Collection<String> properties,
                                           boolean metadata) {
         DeviceConnectionInfo info = of(connection);
         var observation = connection.observation();
-        if (observation != null) info.observation = observation.sample(info.id, properties, metadata);
+        if (observation != null) {
+            if (info.metrics == null) {
+                info.metrics = new ConnectionMetricsInfo();
+                info.metrics.setAvailable(false);
+            }
+            // toInfo() 可复用快照，附加观测不得回写来源，污染后续普通读取。
+            info.metrics = info.metrics.withObservation(observation.sample(info.id, properties, metadata));
+        }
         return info;
     }
 

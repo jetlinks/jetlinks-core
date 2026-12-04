@@ -22,6 +22,53 @@ import static org.junit.Assert.*;
 
 public class ConnectionMetricsAggregationTest {
 
+    public interface Observed { @org.jetlinks.core.annotation.metric.Gauge long getValue(); }
+
+    @Test
+    public void oneSnapshotKeepsObservationAndUnknownMetricsButMultipleSnapshotsNeverMergeInstances() {
+        var view = new org.jetlinks.core.monitor.metrics.ObjectMetrics<>(Observed.class, () -> 7);
+        var observation = view.sample("connection");
+        var first = new ConnectionMetricsInfo(10, 20, 1, 2, 3, 0, 0).withObservation(observation);
+        var single = aggregate(first);
+        assertNotSame(first, single);
+        assertSame(observation, single.getObservation());
+        assertTrue(single.isAvailable());
+        var second = new ConnectionMetricsInfo(30, 40, 3, 4, 5, 0, 0);
+        assertNull(aggregate(first, second).getObservation());
+        assertSame(observation, first.getObservation());
+        first.setAvailable(false);
+        assertFalse(aggregate(first).isAvailable());
+        assertSame(observation, aggregate(first).getObservation());
+        assertNull(aggregate(first, second));
+    }
+
+    @Test
+    public void nestedObservationAndAvailabilitySurviveBothJsonCodecsWithoutDuplicatingThePayload() throws Exception {
+        var view = new org.jetlinks.core.monitor.metrics.ObjectMetrics<>(Observed.class, () -> Long.MAX_VALUE);
+        var metrics = new ConnectionMetricsInfo().withObservation(view.sample("connection", null, true));
+        metrics.setAvailable(false);
+        var connection = new DeviceConnectionInfo();
+        connection.setMetrics(metrics);
+        String encoded = JSON.toJSONString(connection);
+        var tree = JSON.parseObject(encoded);
+        assertFalse(tree.containsKey("observation"));
+        assertFalse(tree.getJSONObject("metrics").getBooleanValue("available"));
+        var fastjson = JSON.parseObject(encoded, DeviceConnectionInfo.class).getMetrics();
+        var jacksonTree = ObjectMappers.JSON_MAPPER.readTree(ObjectMappers.toJsonBytes(connection));
+        assertFalse(jacksonTree.has("observation"));
+        assertFalse(jacksonTree.path("metrics").path("available").asBoolean());
+        var jackson = ObjectMappers.parseJson(ObjectMappers.toJsonBytes(connection), DeviceConnectionInfo.class).getMetrics();
+        for (var copy : List.of(fastjson, jackson)) {
+            assertFalse(copy.isAvailable());
+            assertEquals(metrics.getObservation().instanceId(), copy.getObservation().instanceId());
+            assertEquals(Long.MAX_VALUE, copy.getObservation().values().get("value").value());
+            assertNotNull(copy.getObservation().metadata());
+        }
+        assertTrue(JSON.parseObject("{\"readBytes\":10}", ConnectionMetricsInfo.class).isAvailable());
+        assertTrue(ObjectMappers.parseJson("{\"readBytes\":10}".getBytes(java.nio.charset.StandardCharsets.UTF_8),
+            ConnectionMetricsInfo.class).isAvailable());
+    }
+
     @Test
     public void timeBoundariesAndCountersRemainCorrectAcrossSessionAggregation() {
         var first = new ConnectionMetricsInfo(10, 20, 100, 800, 3, 4, 5);
@@ -152,6 +199,12 @@ public class ConnectionMetricsAggregationTest {
             long.class, long.class, long.class, Long.class, Long.class, Long.class,
             Long.class, Long.class, Long.class, Long.class, Double.class, Double.class,
             Double.class, Double.class, Double.class, Long.class, long[].class));
+        assertNotNull(ConnectionMetricsInfo.class.getConstructor(
+            long.class, long.class, long.class, long.class, Long.class, Long.class,
+            long.class, long.class, long.class, Long.class, Long.class, Long.class,
+            Long.class, Long.class, Long.class, Long.class, Double.class, Double.class,
+            Double.class, Double.class, Double.class, Long.class, long[].class,
+            Long.class, Long.class, Long.class));
     }
 
     @Test

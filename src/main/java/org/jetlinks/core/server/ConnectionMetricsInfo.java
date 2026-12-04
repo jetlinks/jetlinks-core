@@ -4,6 +4,9 @@ import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import lombok.With;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import org.jetlinks.core.monitor.metrics.MetricSnapshot;
 
 import java.util.Objects;
 import java.util.function.Function;
@@ -113,6 +116,14 @@ public class ConnectionMetricsInfo {
     /** 累计物理建连失败数，未支持时为空。 */
     private Long connectFailures;
 
+    /** 固定连接统计是否可用；只有观测时为 false，旧快照未声明时默认为 true。 */
+    private boolean available = true;
+
+    /** 连接实例的可选观测；仅显式查询填充，不代表设备终身累计。 */
+    @With
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private MetricSnapshot observation;
+
     public Double getAckDurationP95() {
         return ackDurationBuckets == null ? ackDurationP95
             : ConnectionMetricsSupport.ackDurationPercentile(ackDurationBuckets, 0.95, ackMaxDuration);
@@ -145,6 +156,7 @@ public class ConnectionMetricsInfo {
      * 缺少任一快照时返回空值，缺少可选字段时仅保留仍完整的指标。
      * 确认耗时只使用支持确认的连接，按样本数加权；P95 必须先合桶。
      * 时间边界表示实例的新旧及通信差异，不代表物理重连次数或网络故障。
+     * 单连接保留已有观测，多连接不合并观测树；固定统计不完整时不输出部分和。
      *
      * @param snapshots 同次读取的快照集合
      * @param metrics 获取对应连接指标，不应产生 I/O 或修改源快照
@@ -156,11 +168,17 @@ public class ConnectionMetricsInfo {
         ConnectionMetricsInfo result = null;
         boolean sampled = false;
         boolean completeDistribution = true;
+        boolean available = true;
+        int snapshotCount = 0;
+        MetricSnapshot singleObservation = null;
         for (T snapshot : snapshots) {
             ConnectionMetricsInfo current = metrics.apply(snapshot);
             if (current == null) {
                 return null;
             }
+            snapshotCount++;
+            singleObservation = snapshotCount == 1 ? current.observation : null;
+            available &= current.available;
             if (result == null) {
                 result = new ConnectionMetricsInfo(0, 0, current.connectTime, 0, 0, 0, 0);
                 result.earliestLastCommTime = current.getEarliestLastCommTime();
@@ -238,6 +256,11 @@ public class ConnectionMetricsInfo {
         if (result != null && result.ackDurationBuckets == null) {
             result.ackDurationObservationStart = null;
         }
+        if (result != null) {
+            if (!available && snapshotCount > 1) return null;
+            result.available = available;
+            result.observation = singleObservation;
+        }
         return result;
     }
 
@@ -251,6 +274,21 @@ public class ConnectionMetricsInfo {
 
     private static Double max(Double left, Double right) {
         return left == null || right == null ? null : Math.max(left, right);
+    }
+
+    /** 保留新增观测字段前的完整构造器，兼容已编译的调用方。 */
+    public ConnectionMetricsInfo(long readBytes, long writeBytes, long connectTime, long lastCommTime,
+                                 Long latestConnectTime, Long earliestLastCommTime, long totalMessages, long pendingMessages,
+                                 long droppedMessages, Long readErrors, Long transportErrors, Long writeSuccesses,
+                                 Long writeErrors, Long requestErrors, Long ackCount, Long ackTimeouts,
+                                 Double ackTotalDuration, Double ackAverageDuration, Double ackDurationP95, Double ackMaxDuration,
+                                 Double ackLastDuration, Long ackDurationObservationStart, long[] ackDurationBuckets,
+                                 Long activeConnections, Long connectAttempts, Long connectFailures) {
+        this(readBytes, writeBytes, connectTime, lastCommTime, latestConnectTime, earliestLastCommTime,
+             totalMessages, pendingMessages, droppedMessages, readErrors, transportErrors, writeSuccesses,
+             writeErrors, requestErrors, ackCount, ackTimeouts, ackTotalDuration, ackAverageDuration,
+             ackDurationP95, ackMaxDuration, ackLastDuration, ackDurationObservationStart, ackDurationBuckets,
+             activeConnections, connectAttempts, connectFailures, true, null);
     }
 
     /** 保留新增物理连接字段前的完整构造器，兼容已编译的调用方。 */
