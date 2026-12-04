@@ -14,6 +14,16 @@
 6. 事件总线
 7. 通用工具类
 
+## 设备凭证签发约束
+
+`CredentialSpec.password` 可通过 `maxUsernameLength`、`maxPasswordLength` 声明用户名和密码的字符长度上限；
+用户名上限包含凭证格式前缀。`0` 表示未声明上限，负数由签发端拒绝。该可选契约只描述协议容量，
+`CredentialSpec.mode` 对用户名密码与 Token 统一显式选择 `legacy` 或 `compact`，优先于平台签发默认；未声明时使用平台默认。
+`CredentialSpec.token` 保留 `format` 和 `length`，长度上限包含格式前缀，`0` 表示未声明，负数非法。
+Token 声明数字格式时优先满足格式约束；具体模式的格式支持和安全下限由签发端检查。
+实际签发长度仍须满足协议容量与平台安全下限。mode 只影响新签发，已有凭证按自身规则验证。
+现有 `TokenSpec`、无参构造和 `CredentialSpec.of(TokenSpec)` 保留原语义。
+
 # 响应式读取
 
 `StorageConfigurable.getConfig/getConfigs` 在需要父级回退时使用调用级自定义 Mono 合并同步读取路径；只读取自身配置时保留 Reactor 原生单层 `flatMap` 标量快路径。异步来源和父级回退继续交由原 Reactor 链处理。`DefaultDeviceOperator` 使用 demand 驱动的 `MonoDeviceProduct` 融合设备产品解析同步热路径，首次合法 `request` 才执行读取并向活动异步源传播取消；`DefaultDeviceOperator`、`DefaultDeviceProductOperator` 使用版本化物模型 Mono 集中版本值转换、缓存检查与命中返回；外层产品/设备物模型 `zip` 仍保留原并行、错误和取消语义。
