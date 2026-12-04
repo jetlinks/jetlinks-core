@@ -6,9 +6,11 @@
 
 `AbstractMessageParser` 用原始字段记录输入片段/字节、输出帧/字节、丢弃操作/字节、解析异常、累计溢出、空闲和未解析长度重置，以及当前累计缓冲状态。正常半包等待不计为错包，读指针前进不推断丢包数量，释放累计缓冲不代表下游已消费帧。未等待或尚无失败时，相应时刻为 null。协议校验和序号事实由实际协议实现补充，成功成帧不等于解码或设备业务成功。
 
+`MessageParser` 保留可选的 `observation()` 查询入口，不继承 `ObjectMetricsSource`；parser 也不直接实现 `Metrics` 或 `ParserMetrics`。基础类不公开指标 getter，查询时创建独立的 `ParserMetrics` 只读视图，避免与旧协议子类已有方法发生签名冲突。历史计数仍在解析时累计，未查询时也有固定存储与计数写入成本；查询只构造临时视图与引用，不补造此前事实，也不在 parser 内缓存视图。
+
 `ObjectMetrics.observe(scope, existingView)` 挂载已有实例引用，不复制原始值或生成第二份实例身份。注册句柄只解除本次挂载，不关闭子 owner；重复挂载同一引用也按独立绑定代次解除。子视图不得形成环，不用于建立全局对象索引。`DetectedMessageParser` 用 `selected` 子视图跟随实际解析器切换，保留 wrapper 身份而更新被选实例身份；不在调用 delegate 生命周期或观测回调时持有 wrapper 的观测锁。
 
-`ObjectMetrics.observeSource(scope, source)` 只登记观测来源，采样时才创建临时引用；网关登记parser本身，不提前生成或保存parser引用。按需引用使用owner稳定编号，查询次数不会改变instanceId；元数据定义仍按契约共享。来源获取不得执行I/O或自行维护快照/Locale缓存，暂不可用时返回null。
+`ObjectMetrics.observeSource(scope, source)` 只登记观测来源，采样时才创建临时引用；网关以 `parser::observation` 适配可选查询入口，不提前生成或保存 parser 观测引用。按需引用使用 owner 稳定编号，查询次数不会改变 instanceId；元数据定义仍按契约共享。来源获取不得执行 I/O 或自行维护快照/Locale 缓存，暂不可用时返回 null。
 
 运行实例只保留必要的计数与绑定，不缓存报文、异常、快照或各语言文案。空观测根不持有运行对象；关闭视图释放target，重绑、解绑或父视图关闭同时清除注册句柄的owner、scope与子视图引用。注册句柄本身即绑定代次，局部视图使用紧凑不可变Map。契约定义仍按ClassValue共享，关闭后可读取定义，但值为unavailable；正在执行的读取只在本次调用内短暂保留target。
 

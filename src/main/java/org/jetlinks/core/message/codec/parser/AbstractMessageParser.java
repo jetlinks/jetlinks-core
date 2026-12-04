@@ -40,7 +40,7 @@ import java.util.function.Consumer;
  * @author zhouhao
  * @since 1.3.2
  */
-public abstract class AbstractMessageParser implements MessageParser, ParserMetrics {
+public abstract class AbstractMessageParser implements MessageParser {
 
     /**
      * 监控接口, 可用于打印解析过程、统计度量等.
@@ -98,29 +98,26 @@ public abstract class AbstractMessageParser implements MessageParser, ParserMetr
 
     @Override
     public ObjectMetrics<?> observation() {
-        return disposed ? null : createObservation();
+        if (disposed) return null;
+        // 指标契约只属于本次读取的视图，避免把getter加入公共parser基类而冲突旧扩展。
+        return new ObjectMetrics<>(ParserMetrics.class, new ParserMetrics() {
+            @Override public long getInputChunks() { return inputChunks; }
+            @Override public long getInputBytes() { return inputBytes; }
+            @Override public long getOutputFrames() { return outputFrames; }
+            @Override public long getOutputBytes() { return outputBytes; }
+            @Override public long getParseErrors() { return parseErrors; }
+            @Override public long getDiscardOperations() { return discardOperations; }
+            @Override public long getDiscardedBytes() { return discardedBytes; }
+            @Override public long getIdleResets() { return idleResets; }
+            @Override public long getUnparsedResets() { return unparsedResets; }
+            @Override public long getBufferOverflows() { return bufferOverflows; }
+            @Override public int getBufferedBytes() { return bufferedBytes; }
+            @Override public int getBufferCapacity() { return bufferCapacity; }
+            @Override public Long getUnparsedSince() { long time = firstUnconsumedTime; return time == 0 ? null : time; }
+            @Override public Long getLastFailureTime() { long time = lastFailureTime; return time == 0 ? null : time; }
+            @Override public String getLastFailureReason() { return lastFailureReason; }
+        }, observationId);
     }
-
-    /** 每次请求创建临时引用，定义共享；子类可附加自身的临时子视图，不在parser内缓存引用。 */
-    protected ObjectMetrics<?> createObservation() {
-        return new ObjectMetrics<>(ParserMetrics.class, this, observationId);
-    }
-
-    @Override public long getInputChunks() { return inputChunks; }
-    @Override public long getInputBytes() { return inputBytes; }
-    @Override public long getOutputFrames() { return outputFrames; }
-    @Override public long getOutputBytes() { return outputBytes; }
-    @Override public long getParseErrors() { return parseErrors; }
-    @Override public long getDiscardOperations() { return discardOperations; }
-    @Override public long getDiscardedBytes() { return discardedBytes; }
-    @Override public long getIdleResets() { return idleResets; }
-    @Override public long getUnparsedResets() { return unparsedResets; }
-    @Override public long getBufferOverflows() { return bufferOverflows; }
-    @Override public int getBufferedBytes() { return bufferedBytes; }
-    @Override public int getBufferCapacity() { return bufferCapacity; }
-    @Override public Long getUnparsedSince() { long time = firstUnconsumedTime; return time == 0 ? null : time; }
-    @Override public Long getLastFailureTime() { long time = lastFailureTime; return time == 0 ? null : time; }
-    @Override public String getLastFailureReason() { return lastFailureReason; }
 
     private void failure(String reason) {
         lastFailureReason = reason;

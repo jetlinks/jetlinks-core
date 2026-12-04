@@ -2,7 +2,6 @@ package org.jetlinks.core.message.codec;
 
 import org.jetlinks.core.message.codec.parser.MessageParserBuilder;
 import org.jetlinks.core.monitor.metrics.ObjectMetrics;
-import org.jetlinks.core.monitor.metrics.ObjectMetricsSource;
 import reactor.core.Disposable;
 
 import java.util.List;
@@ -13,7 +12,7 @@ import java.util.List;
  * @author zhouhao
  * @since 1.3.2
  */
-public interface MessageParser extends Disposable, ObjectMetricsSource {
+public interface MessageParser extends Disposable {
 
     /**
      * 处理报文.返回处理后的结果.
@@ -28,7 +27,6 @@ public interface MessageParser extends Disposable, ObjectMetricsSource {
      * null 表示旧实现或未提供此能力，不表示已采样的零值。
      * @since 1.3.3
      */
-    @Override
     default ObjectMetrics<?> observation() {
         return null;
     }

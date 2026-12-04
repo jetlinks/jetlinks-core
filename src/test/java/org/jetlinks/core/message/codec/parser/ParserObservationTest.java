@@ -9,6 +9,30 @@ import java.util.List;
 import static org.junit.Assert.*;
 
 public class ParserObservationTest {
+    @Test public void independentMetricViewsPreserveLegacyExtensionMethodsWithoutMakingParsersMetrics() {
+        assertFalse(org.jetlinks.core.monitor.metrics.ObjectMetricsSource.class
+            .isAssignableFrom(org.jetlinks.core.message.codec.MessageParser.class));
+        assertFalse(org.jetlinks.core.monitor.metrics.Metrics.class.isAssignableFrom(AbstractMessageParser.class));
+        assertFalse(org.jetlinks.core.message.codec.ParserMetrics.class.isAssignableFrom(AbstractMessageParser.class));
+        for (var getter : org.jetlinks.core.message.codec.ParserMetrics.class.getMethods()) {
+            assertThrows(NoSuchMethodException.class, () -> AbstractMessageParser.class.getMethod(getter.getName()));
+        }
+        var parser = new AbstractMessageParser() {
+            public int getInputBytes() { return 99; }
+            @Override protected void handle(ByteBuf data, List<ByteBuf> frames) {
+                frames.add(data.readRetainedSlice(data.readableBytes()));
+            }
+        };
+        try {
+            var frames = input(parser, 1, 2, 3);
+            frames.forEach(frame -> frame.getPayload().release());
+            assertEquals(99, parser.getInputBytes());
+            var observed = parser.observation().sample("parser");
+            assertEquals(3L, observed.values().get("inputBytes").value());
+            assertEquals(1L, observed.values().get("outputFrames").value());
+        } finally { parser.dispose(); }
+    }
+
     @Test public void generatedMetadataDescribesParserValuesAndPreservesTheirMetricSemantics() {
         var definition = org.jetlinks.core.monitor.metrics.MetricSet.of(org.jetlinks.core.message.codec.ParserMetrics.class);
         for (var metric : definition.getMetrics()) {
@@ -148,22 +172,24 @@ public class ParserObservationTest {
         Parser parser = new Parser(16, 0, 0);
         try {
             assertTrue(input(parser, 1, 2, 0x7e).isEmpty());
-            assertEquals(1, parser.getBufferedBytes());
-            assertNotNull(parser.getUnparsedSince());
-            assertEquals(2, parser.getDiscardedBytes());
-            assertEquals(0, parser.getParseErrors());
+            var waiting = parser.observation().sample("parser").values();
+            assertEquals(1, waiting.get("bufferedBytes").value());
+            assertNotNull(waiting.get("unparsedSince").value());
+            assertEquals(2L, waiting.get("discardedBytes").value());
+            assertEquals(0L, waiting.get("parseErrors").value());
             var frames = input(parser, 3, 4, 0x7e, 5, 6);
             try {
                 assertEquals(2, frames.size());
-                assertEquals(2, parser.getOutputFrames());
-                assertEquals(6, parser.getOutputBytes());
-                assertEquals(8, parser.getInputBytes());
-                assertEquals(2, parser.getInputChunks());
-                assertEquals(0, parser.getBufferedBytes());
-                assertEquals(0, parser.getBufferCapacity());
-                assertNull(parser.getUnparsedSince());
-                assertNull(parser.getLastFailureTime());
-                assertNull(parser.getLastFailureReason());
+                var observed = parser.observation().sample("parser").values();
+                assertEquals(2L, observed.get("outputFrames").value());
+                assertEquals(6L, observed.get("outputBytes").value());
+                assertEquals(8L, observed.get("inputBytes").value());
+                assertEquals(2L, observed.get("inputChunks").value());
+                assertEquals(0, observed.get("bufferedBytes").value());
+                assertEquals(0, observed.get("bufferCapacity").value());
+                assertNull(observed.get("unparsedSince").value());
+                assertNull(observed.get("lastFailureTime").value());
+                assertNull(observed.get("lastFailureReason").value());
                 assertEquals((byte) 0x7e, frames.get(0).getPayload().getByte(0));
             } finally { frames.forEach(frame -> frame.getPayload().release()); }
         } finally { parser.dispose(); }
@@ -173,17 +199,19 @@ public class ParserObservationTest {
         try {
             input(parser, 0x7e, 1);
             assertThrows(IllegalStateException.class, () -> input(parser, 2));
-            assertEquals(1, parser.getBufferOverflows());
-            assertEquals(1, parser.getParseErrors());
-            assertEquals(0, parser.getDiscardedBytes());
-            assertEquals("bufferOverflow", parser.getLastFailureReason());
+            var observed = parser.observation().sample("parser").values();
+            assertEquals(1L, observed.get("bufferOverflows").value());
+            assertEquals(1L, observed.get("parseErrors").value());
+            assertEquals(0L, observed.get("discardedBytes").value());
+            assertEquals("bufferOverflow", observed.get("lastFailureReason").value());
         } finally { parser.dispose(); }
         Parser limited = new Parser(16, 0, 2);
         try {
             input(limited, 0x7e, 1);
-            assertEquals(1, limited.getUnparsedResets());
-            assertEquals(2, limited.getDiscardedBytes());
-            assertEquals(0, limited.getParseErrors());
+            var observed = limited.observation().sample("parser").values();
+            assertEquals(1L, observed.get("unparsedResets").value());
+            assertEquals(2L, observed.get("discardedBytes").value());
+            assertEquals(0L, observed.get("parseErrors").value());
         } finally { limited.dispose(); }
         Parser idle = new Parser(16, 1, 0);
         try {
@@ -191,12 +219,14 @@ public class ParserObservationTest {
             var field = AbstractMessageParser.class.getDeclaredField("firstUnconsumedTime");
             field.setAccessible(true); field.setLong(idle, 1);
             input(idle, 0x7e);
-            assertEquals(1, idle.getIdleResets());
-            assertEquals(1, idle.getDiscardedBytes());
+            var closingView = idle.observation();
+            var observed = closingView.sample("parser").values();
+            assertEquals(1L, observed.get("idleResets").value());
+            assertEquals(1L, observed.get("discardedBytes").value());
             idle.dispose();
             assertNull(idle.observation());
             assertTrue(input(idle, 0x7e).isEmpty());
-            assertEquals(0, idle.getBufferedBytes());
+            assertEquals(0, closingView.sample("parser").values().get("bufferedBytes").value());
         } finally { idle.dispose(); }
     }
 }
