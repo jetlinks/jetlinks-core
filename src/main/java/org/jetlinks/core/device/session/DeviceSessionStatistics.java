@@ -73,10 +73,10 @@ public class DeviceSessionStatistics implements Externalizable {
         }
         var connections = List.copyOf(session.unwrap(ClientConnectionSession.class).getConnections());
         result.connectionCount = (long) connections.size();
-        result.metrics = ConnectionMetricsInfo.aggregate(connections, connection -> {
+        result.metrics = statisticsMetrics(ConnectionMetricsInfo.aggregate(connections, connection -> {
             var metrics = connection.metrics();
             return metrics == null ? null : metrics.toInfo();
-        });
+        }));
         return result;
     }
 
@@ -119,8 +119,13 @@ public class DeviceSessionStatistics implements Externalizable {
                 : result.connectionCount + node.connectionCount;
             if (node.connectionCount == null || node.connectionCount > 0) connected.add(node);
         }
-        result.metrics = ConnectionMetricsInfo.aggregate(connected, DeviceSessionStatistics::getMetrics);
+        result.metrics = statisticsMetrics(ConnectionMetricsInfo.aggregate(connected, DeviceSessionStatistics::getMetrics));
         return result;
+    }
+
+    /** 紧凑统计不携带连接观测明细，也不将未知固定统计编码成零。 */
+    private static ConnectionMetricsInfo statisticsMetrics(ConnectionMetricsInfo metrics) {
+        return metrics == null || !metrics.isAvailable() ? null : metrics.withObservation(null);
     }
 
     /**
@@ -130,6 +135,7 @@ public class DeviceSessionStatistics implements Externalizable {
      */
     @Override
     public void writeExternal(ObjectOutput out) throws IOException {
+        var metrics = statisticsMetrics(this.metrics);
         out.writeByte(VERSION);
         int flags = (connectionCount != null ? 1 : 0) | (metrics != null ? 2 : 0) | (coverageKnown ? 4 : 0)
             | (sessionConnectTime != 0 ? 8 : 0) | (lastCommunicationTime != 0 ? 16 : 0);

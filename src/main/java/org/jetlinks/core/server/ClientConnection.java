@@ -1,6 +1,7 @@
 package org.jetlinks.core.server;
 
 import org.jetlinks.core.message.codec.EncodedMessage;
+import org.jetlinks.core.monitor.metrics.ObjectMetrics;
 import reactor.core.Scannable;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -72,6 +73,15 @@ public interface ClientConnection extends Scannable {
      * 获取连接监控指标
      */
     default ConnectionMetrics metrics() {
+        return null;
+    }
+
+    /**
+     * 连接实例的可选观测引用；仅在本节点短暂采样，跨节点传递 MetricSnapshot。
+     * 子视图随其注册 owner 释放，不能把连接级累计解释为设备自身的错误数。
+     * @since 1.3.3
+     */
+    default ObjectMetrics<?> observation() {
         return null;
     }
 

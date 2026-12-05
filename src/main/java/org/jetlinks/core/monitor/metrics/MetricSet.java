@@ -82,6 +82,10 @@ public final class MetricSet {
         Map<String, MetricSnapshot.Value> values = new LinkedHashMap<>();
         for (Metric metric : metrics) {
             if (properties != null && !properties.contains(metric.getId())) continue;
+            if (target == null) {
+                values.put(metric.getId(), MetricSnapshot.Value.unavailable());
+                continue;
+            }
             try {
                 values.put(metric.getId(), MetricSnapshot.Value.available(metric.read(target)));
             } catch (Throwable error) {

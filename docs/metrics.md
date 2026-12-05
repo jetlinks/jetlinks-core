@@ -1,5 +1,27 @@
 # 对象指标与属性元数据
 
+## Parser 与设备连接观测
+
+`message.codec.ParserMetrics` 描述解析器实例的弱一致只读事实，`MessageParser.observation()` 与 `ClientConnection.observation()` 可选返回只在本次读取内使用的 `ObjectMetrics` 引用。来源可共享引用或按需创建；基础parser和Detected包装器只保留计数与稳定实例编号，每次读取时生成引用，不长期保存通用观测对象。旧实现返回null表示未接入，不表示已采样的零值。
+
+`AbstractMessageParser` 用原始字段记录输入片段/字节、输出帧/字节、丢弃操作/字节、解析异常、累计溢出、空闲和未解析长度重置，以及当前累计缓冲状态。正常半包等待不计为错包，读指针前进不推断丢包数量，释放累计缓冲不代表下游已消费帧。未等待或尚无失败时，相应时刻为 null。协议校验和序号事实由实际协议实现补充，成功成帧不等于解码或设备业务成功。
+
+`MessageParser` 保留可选的 `observation()` 查询入口，不继承 `ObjectMetricsSource`；parser 也不直接实现 `Metrics` 或 `ParserMetrics`。基础类不公开指标 getter，查询时创建独立的 `ParserMetrics` 只读视图，避免与旧协议子类已有方法发生签名冲突。历史计数仍在解析时累计，未查询时也有固定存储与计数写入成本；查询只构造临时视图与引用，不补造此前事实，也不在 parser 内缓存视图。
+
+`ObjectMetrics.observe(scope, existingView)` 挂载已有实例引用，不复制原始值或生成第二份实例身份。注册句柄只解除本次挂载，不关闭子 owner；重复挂载同一引用也按独立绑定代次解除。子视图不得形成环，不用于建立全局对象索引。`DetectedMessageParser` 用 `selected` 子视图跟随实际解析器切换，保留 wrapper 身份而更新被选实例身份；不在调用 delegate 生命周期或观测回调时持有 wrapper 的观测锁。
+
+`ObjectMetrics.observeSource(scope, source)` 只登记观测来源，采样时才创建临时引用；网关以 `parser::observation` 适配可选查询入口，不提前生成或保存 parser 观测引用。按需引用使用 owner 稳定编号，查询次数不会改变 instanceId；元数据定义仍按契约共享。来源获取不得执行 I/O 或自行维护快照/Locale 缓存，暂不可用时返回 null。
+
+运行实例只保留必要的计数与绑定，不缓存报文、异常、快照或各语言文案。空观测根不持有运行对象；关闭视图释放target，重绑、解绑或父视图关闭同时清除注册句柄的owner、scope与子视图引用。注册句柄本身即绑定代次，局部视图使用紧凑不可变Map。契约定义仍按ClassValue共享，关闭后可读取定义，但值为unavailable；正在执行的读取只在本次调用内短暂保留target。
+
+设备沿现有会话索引调用 `DeviceSessionManager.getDeviceSessionObservations(DeviceSessionObservationRequest)`，请求包含设备 ID、属性投影和 metadata 标记。`properties=null` 读取全部值，空列表不读取 getter，`metadata=true` 才生成描述；例如 `parser.inputBytes` 或可切换解析器的 `parser.selected.inputBytes`。原会话查询不触发新采样，投影后的临时 `MetricSnapshot` 统一由 `ConnectionMetricsInfo.observation` 返回，即 `connections[].metrics.observation`，不传运行对象、读取器或 ByteBuf。
+
+显式查询在连接统计的副本上附加观测，不修改来源可能复用的 DTO。只有观测、没有连接统计时，`metrics.available=false`，固定数值字段不得解释为已采样的零；旧来源未携带该字段时按原快照存在语义读取，默认 true。单连接派生汇总保留既有观测快照，多连接汇总不合并观测树，按连接明细保留实例身份；多连接缺少固定统计时仍返回未知。紧凑会话统计只保留可用固定指标，不携带连接观测树；未知固定统计仍省略，既有二进制格式不变。所有已发布构造器保持，采样、RPC 与 HTTP 使用同一响应结构。
+
+本地及集群实现保留节点覆盖：旧节点未提供新 RPC、部分输出后错误与成功无会话分别表达，不把缺失补零。完整性只相对于已发现的服务，非跨节点事务快照。设备资产授权由原调用入口负责，连接可由多个逻辑设备共享，连接级累计不应复制为每台设备自身错误或终身累计。
+
+观测查询基线为 Core/Supports 1.3.3，平台网关及消费模块须配套加载。旧协议若继承 `AbstractMessageParser`，在新 Core 中可自动继承通用观测，无需引用新观测类型或升级协议编译基线；未提供观测的其他 parser 仍返回 null。协议校验和设备序号不由通用分帧统计推断，协议未报告时不能补零或冒充已观测。验证证据及未覆盖范围见所属 PR。
+
 ## 通信累计器
 
 `ConnectionMetricsRecorder` 为传输适配器提供固定内存的流量、消息、连接回调和请求耗时累计，不保留报文、逐次样本或定时任务。实际收发字节与解码消息分别记录；`recordRequest` 在每次订阅时独立测时，取消不计为失败，空结果不作为成功确认。通过 `ConnectionMetrics` 读取当前通信指标，`toInfo()` 同时携带成功确认的原始样本数与累计耗时，以便跨连接按样本数加权，未开启的耗时分布保持空值。`activeConnections`、`connectAttempts`、`connectFailures` 描述物理传输资源，按公开契约采样并随 `toInfo()` 和聚合快照传递；未接入能力时为空，不能冒充零。会话代际的 opened／closed 事件继续由独立的 `ConnectionLifecycleRecorder` 表达，不与物理连接计数混用。重连次数不从多连接资源的建连总数推断。
@@ -99,7 +121,7 @@ for (org.jetlinks.core.monitor.metrics.Metric metric : definition.getMetrics()) 
 或数组边界的 `@Gauge(unit = "nanoseconds")`，其余统计方式和文案沿用父契约。子契约须由实际 target 实现，
 不能将原始算法对象强转成业务子接口。耗时接口已经确定秒/纳秒/epoch毫秒，不对声明单位做隐式换算。
 
-名称与说明位于 core 既有资源目录，覆盖简体中文、繁体中文、英语、日语、韩语、德语、法语和西班牙语。
+名称与说明位于 core 既有资源目录，覆盖简体中文、繁体中文、英语、日语、韩语、德语、法语和西班牙语；parser观测、连接指标及会话观测请求/响应模型使用相同的契约属性资源键。
 繁体资源使用 `zh_Hant`，`zh-TW`、`zh-HK` 及显式 `zh-Hant` 通过标准 ResourceBundle 候选规则读取，
 不增加语言别名映射。继承 getter 或实现类重写 getter 均可回退到声明接口资源。
 定义仍按 ClassValue 共享，写入热路径没有新增字段、对象、反射或元数据解析。
