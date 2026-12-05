@@ -929,7 +929,7 @@ public class MetadataUtils {
                 return null;
             }
             if (Publisher.class.isAssignableFrom(clazz)) {
-                clazz = type.getGeneric(0).toClass();
+                return withType0(owner, type.getGeneric(0));
             }
             if (Collection.class.isAssignableFrom(clazz)) {
                 ArrayType arrayType = new ArrayType();
