@@ -14,6 +14,13 @@
 6. 事件总线
 7. 通用工具类
 
+## 设备认证入口
+
+`AuthenticationPrincipal.isPlatformCredentialsOnly()` 默认 false，保留旧调用者的协议鉴权回退。
+仅接受平台凭证的入口由服务器配置设为 true，可通过新增的三参数 `create` 工厂传递；原两参数工厂保留。
+请求经 Wrapper 包装时通过公共静态访问方法读取约束。该约束不能从设备字段、凭证前缀或签发默认模式推断。
+严格入口不得返回未验证身份；不支持平台认证的默认 DeviceRegistry 实现返回空结果。
+
 ## 设备凭证签发约束
 
 `CredentialSpec.password` 可通过 `maxUsernameLength`、`maxPasswordLength` 声明用户名和密码的字符长度上限；
