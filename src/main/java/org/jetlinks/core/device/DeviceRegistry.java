@@ -1,6 +1,7 @@
 package org.jetlinks.core.device;
 
 import org.jetlinks.core.message.codec.Transport;
+import org.jetlinks.core.principal.AuthenticationPrincipal;
 import org.jetlinks.core.principal.Principal;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -150,6 +151,10 @@ public interface DeviceRegistry {
      *
      */
     default Mono<DevicePrincipal> resolveDevice(Principal principal) {
+        // The default registry cannot verify platform credentials; never downgrade an exclusive entry.
+        if (AuthenticationPrincipal.isPlatformCredentialsOnly(principal)) {
+            return Mono.empty();
+        }
         return getDevice(principal.identity().getIdentifier())
             .map(device ->
                      DevicePrincipal.create(device, null));
