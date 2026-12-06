@@ -24,7 +24,8 @@ import java.util.function.Function;
 @AllArgsConstructor
 @NoArgsConstructor
 @Schema(title = "连接指标快照", description = "单连接或同次读取的连接汇总；固定统计与可选对象观测的可用性分别判断")
-public class ConnectionMetricsInfo {
+public class ConnectionMetricsInfo implements java.io.Serializable {
+    private static final long serialVersionUID = 1L;
 
     /** 按投影读取固定指标；确认统计保留原始样本/桶，由既有聚合规则计算。 */
     public static ConnectionMetricsInfo capture(ConnectionMetrics source, java.util.Collection<String> properties) {

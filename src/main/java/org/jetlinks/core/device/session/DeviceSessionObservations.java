@@ -5,6 +5,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Getter;
 import org.jetlinks.core.monitor.metrics.MetricSnapshot;
+import org.jetlinks.core.server.ConnectionMetricsInfo;
 
 import java.io.Serializable;
 import java.util.LinkedHashMap;
@@ -84,12 +85,19 @@ public final class DeviceSessionObservations implements Serializable {
     public record Connection(
         @Schema(title = "来源节点", description = "连接所在的会话服务节点") String serverId,
         @Schema(title = "连接标识", description = "来源节点内的连接标识；跨节点以节点及实例身份区分") String connectionId,
-        @Schema(title = "连接观测", description = "连接根视图的值快照，子来源各自保留实例身份；不携带运行对象") MetricSnapshot observation)
+        @Schema(title = "连接观测", description = "可选连接根视图的值快照，子来源各自保留实例身份；不携带运行对象", nullable = true) MetricSnapshot observation,
+        @Schema(title = "固定连接统计", description = "同次捕获的固定统计，仅解释请求投影中的字段；null或available=false表示未知，不能补零", nullable = true) ConnectionMetricsInfo metrics,
+        @Schema(title = "固定计数实例", description = "固定统计owner的稳定身份，跨节点结合serverId使用；旧来源为空时不能建立速率或累计差值基线", nullable = true) String instanceId,
+        @Schema(title = "固定统计采样时间", description = "本次固定统计捕获的epoch毫秒时间；未读取或没有来源时为空，不代表跨节点一致时刻", nullable = true) Long sampledAt)
         implements Serializable {
+        /** 保留已发布的仅子观测构造器；新固定统计字段保持未知。 */
+        public Connection(String serverId, String connectionId, MetricSnapshot observation) {
+            this(serverId, connectionId, Objects.requireNonNull(observation, "observation"), null, null, null);
+        }
+
         public Connection {
             Objects.requireNonNull(serverId, "serverId");
             Objects.requireNonNull(connectionId, "connectionId");
-            Objects.requireNonNull(observation, "observation");
         }
     }
 }
