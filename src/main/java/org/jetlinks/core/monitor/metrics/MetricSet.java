@@ -1,6 +1,7 @@
 package org.jetlinks.core.monitor.metrics;
 
 import org.hswebframework.web.exception.I18nSupportException;
+import org.jetlinks.core.annotation.metric.*;
 import org.jetlinks.core.metadata.*;
 import org.jetlinks.core.metadata.types.ArrayType;
 import org.jetlinks.core.metadata.types.NumberType;
@@ -13,6 +14,8 @@ import reactor.core.Exceptions;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.*;
+
+import static org.jetlinks.core.annotation.metric.Metric.*;
 
 /**
  * 按 public 契约共享的指标定义与读取器，不是对象注册表，也不保存目标实例。
@@ -38,17 +41,17 @@ public final class MetricSet {
         if (!Modifier.isPublic(contract.getModifiers())) {
             throw invalid(contract.getName());
         }
-        ExpandsMerge same = ExpandsMerge.requireEqual(Objects::deepEquals, () -> invalid("metric"));
-        ExpandsMerge rules = ExpandsMerges.defaultStrategy().with("metric", ExpandsMerge.object(Map.ofEntries(
-            Map.entry("kind", same), Map.entry("unit", same), Map.entry("semantic", same),
-            Map.entry("direction", same), Map.entry("activity", same), Map.entry("population", same),
-            Map.entry("outcome", same), Map.entry("disposition", same), Map.entry("attempt", same),
-            Map.entry("reason", same), Map.entry("resourceAspect", same))));
+        ExpandsMerge same = ExpandsMerge.requireEqual(Objects::deepEquals, () -> invalid(KEY));
+        ExpandsMerge rules = ExpandsMerges.defaultStrategy().with(KEY, ExpandsMerge.object(Map.ofEntries(
+            Map.entry(KIND, same), Map.entry(UNIT, same), Map.entry(SEMANTIC, same),
+            Map.entry(Direction.KEY, same), Map.entry(Activity.KEY, same), Map.entry(Population.KEY, same),
+            Map.entry(Outcome.KEY, same), Map.entry(Disposition.KEY, same), Map.entry(Attempt.KEY, same),
+            Map.entry(Reason.KEY, same), Map.entry(ResourceAspect.KEY, same))));
         List<Metric> parsed = new ArrayList<>();
         for (Map.Entry<Method, PropertyMetadata> entry : MetadataUtils
             .parseReadOnlyProperties(ResolvableType.forClass(contract), rules).entrySet()) {
             PropertyMetadata property = entry.getValue();
-            Object value = property.getExpand("metric").orElse(null);
+            Object value = property.getExpand(KEY).orElse(null);
             if (value == null) {
                 continue;
             }
@@ -82,6 +85,10 @@ public final class MetricSet {
         Map<String, MetricSnapshot.Value> values = new LinkedHashMap<>();
         for (Metric metric : metrics) {
             if (properties != null && !properties.contains(metric.getId())) continue;
+            if (target == null) {
+                values.put(metric.getId(), MetricSnapshot.Value.unavailable());
+                continue;
+            }
             try {
                 values.put(metric.getId(), MetricSnapshot.Value.available(metric.read(target)));
             } catch (Throwable error) {
@@ -104,14 +111,14 @@ public final class MetricSet {
         if (!(value instanceof Map<?, ?> source)) {
             throw invalid(property.getId());
         }
-        MetricKind kind = MetricKind.valueOf((String) source.get("kind"));
-        MetricSemantic semantic = MetricSemantic.valueOf((String) source.get("semantic"));
+        MetricKind kind = MetricKind.valueOf((String) source.get(KIND));
+        MetricSemantic semantic = MetricSemantic.valueOf((String) source.get(SEMANTIC));
         if ((kind == MetricKind.counter || semantic != MetricSemantic.value)
             && !(property.getValueType() instanceof NumberType<?>)) {
             throw invalid(property.getId());
         }
         // 注解参数的类型已由声明保证；这里只校验 DataType 是否支持所声明的语义。
-        String unit = (String) source.remove("unit");
+        String unit = (String) source.remove(UNIT);
         if (unit != null) {
             // 数组的单位属于元素，沿用标准 elementType，不在 metric 中另存一套单位。
             DataType unitType = property.getValueType();

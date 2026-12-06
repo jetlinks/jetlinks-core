@@ -62,21 +62,30 @@ public class DeviceSessionStatistics implements Externalizable {
 
     /** 从真实会话直接读取连接指标，不生成 DeviceConnectionInfo 或访问地址、连接ID。 */
     public static DeviceSessionStatistics of(DeviceSession session) {
+        return of(session, null, session != null && session.isWrapFrom(ClientConnectionSession.class)
+            ? List.copyOf(session.unwrap(ClientConnectionSession.class).getConnections()) : List.of(), connection -> {
+                var metrics = connection.metrics();
+                return metrics == null ? null : metrics.toInfo();
+            });
+    }
+
+    /** 使用同次会话读取已经取得的连接及固定指标，不再次遍历或采样。 */
+    public static DeviceSessionStatistics of(DeviceSession session, java.util.Collection<String> properties,
+        java.util.Collection<? extends org.jetlinks.core.server.ClientConnection> connections,
+        java.util.function.Function<org.jetlinks.core.server.ClientConnection, ConnectionMetricsInfo> metrics) {
         DeviceSessionStatistics result = new DeviceSessionStatistics();
         if (session == null) return result;
         result.sessionCount = 1;
-        result.sessionConnectTime = session.connectTime();
-        result.lastCommunicationTime = session.lastPingTime();
+        if (properties == null || properties.contains("sessionConnectTime")) result.sessionConnectTime = session.connectTime();
+        if (properties == null || properties.contains("lastCommunicationTime")) result.lastCommunicationTime = session.lastPingTime();
         if (!session.isWrapFrom(ClientConnectionSession.class)) {
             result.connectionCount = null;
             return result;
         }
-        var connections = List.copyOf(session.unwrap(ClientConnectionSession.class).getConnections());
         result.connectionCount = (long) connections.size();
-        result.metrics = ConnectionMetricsInfo.aggregate(connections, connection -> {
-            var metrics = connection.metrics();
-            return metrics == null ? null : metrics.toInfo();
-        });
+        if (properties == null || properties.stream().anyMatch(id -> id.equals("metrics") || id.startsWith("metrics."))) {
+            result.metrics = statisticsMetrics(ConnectionMetricsInfo.aggregate(connections, metrics));
+        }
         return result;
     }
 
@@ -119,8 +128,13 @@ public class DeviceSessionStatistics implements Externalizable {
                 : result.connectionCount + node.connectionCount;
             if (node.connectionCount == null || node.connectionCount > 0) connected.add(node);
         }
-        result.metrics = ConnectionMetricsInfo.aggregate(connected, DeviceSessionStatistics::getMetrics);
+        result.metrics = statisticsMetrics(ConnectionMetricsInfo.aggregate(connected, DeviceSessionStatistics::getMetrics));
         return result;
+    }
+
+    /** 紧凑统计不携带连接观测明细，也不将未知固定统计编码成零。 */
+    private static ConnectionMetricsInfo statisticsMetrics(ConnectionMetricsInfo metrics) {
+        return metrics == null || !metrics.isAvailable() ? null : metrics.withObservation(null);
     }
 
     /**
@@ -130,6 +144,7 @@ public class DeviceSessionStatistics implements Externalizable {
      */
     @Override
     public void writeExternal(ObjectOutput out) throws IOException {
+        var metrics = statisticsMetrics(this.metrics);
         out.writeByte(VERSION);
         int flags = (connectionCount != null ? 1 : 0) | (metrics != null ? 2 : 0) | (coverageKnown ? 4 : 0)
             | (sessionConnectTime != 0 ? 8 : 0) | (lastCommunicationTime != 0 ? 16 : 0);

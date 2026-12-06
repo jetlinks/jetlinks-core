@@ -205,6 +205,28 @@ public interface DeviceSessionManager {
     }
 
     /**
+     * 显式读取当前连接观测及节点覆盖，设备与连接归属沿原会话索引。
+     * 节点失败、旧端不支持与成功无会话必须区分；不得把活 ObjectMetrics 跨节点传输。
+     * 普通会话查询不因此触发观测采样，默认实现明确报告能力未接入。
+     * @since 1.3.3
+     */
+    default Mono<DeviceSessionReadResult> getDeviceSessionObservations(DeviceSessionObservationRequest request) {
+        return Mono.error(new UnsupportedOperationException("device session observations unsupported"));
+    }
+
+    /**
+     * 批量读取设备会话事实、固定连接统计及连接子观测，只返回值快照和节点覆盖。
+     * 各节点仅访问已加载会话，存活状态作为事实返回；投影决定统计与子观测，不生成展示明细。
+     * 每个请求设备均有结果项，成功无会话/无观测时为空列表；节点失败或旧端不支持不补零。
+     * 每次订阅重新冻结会话服务集合，取消及超时沿原会话读取链路；资产权限由调用方负责。
+     *
+     * @since 1.3.3
+     */
+    default Mono<DeviceSessionObservations> getDeviceSessionObservations(DeviceSessionObservationBatchRequest request) {
+        return Mono.error(new UnsupportedOperationException("device session batch observations unsupported"));
+    }
+
+    /**
      * 按需读取当前统计；集群实现应在各节点汇总并仅传输统计，避免传回连接明细。
      * 成功无会话返回计数0的快照，缺少能力保持未知；节点失败不能贡献部分数据。
      * 调用方检查 isComplete，完整性只相对于本次已发现服务，不是事务快照。

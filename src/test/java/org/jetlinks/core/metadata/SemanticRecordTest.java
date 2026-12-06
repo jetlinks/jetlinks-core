@@ -16,6 +16,37 @@ import static org.junit.Assert.*;
 
 public class SemanticRecordTest {
     @Test
+    public void deepFieldsKeepTheirTimeAndQualityWithoutAStackDepthLimit() {
+        ObjectType type = new ObjectType();
+        type.addPropertyMetadata(MetadataSemantics.withObservation(SimplePropertyMetadata.of("reading", "", LongType.GLOBAL),
+            new ObservationMapping("at", "valid")));
+        type.addProperty("at", LongType.GLOBAL).addProperty("valid", BooleanType.GLOBAL);
+        Map<String, Object> row = Map.of("reading", 17L, "at", 123L, "valid", false);
+        String path = "reading";
+        for (int i = 0; i < 128; i++) {
+            type = new ObjectType().addProperty("nested", type);
+            row = Map.of("nested", row);
+            path = "nested." + path;
+        }
+        var selected = SemanticRecord.value(type, row, path);
+        assertEquals(17L, selected.value());
+        assertEquals(Long.valueOf(123L), SemanticRecord.observedAt(selected));
+        assertEquals(false, SemanticRecord.quality(selected));
+        assertTrue(SemanticRecord.fields(type, row).stream().anyMatch(field -> field.path().endsWith("reading") && field.value().equals(17L)));
+    }
+
+    @Test
+    public void cyclesStopWhileSharedChildrenStillAppearAtEachPath() {
+        var child = new ObjectType().addProperty("reading", LongType.GLOBAL);
+        var root = new ObjectType().addProperty("first", child).addProperty("second", child);
+        root.addProperty("cycle", root);
+        Map<String, Object> value = Map.of("reading", 17L);
+        var row = new java.util.LinkedHashMap<String, Object>();
+        row.put("first", value); row.put("second", value); row.put("cycle", row);
+        assertEquals(List.of("first.reading", "second.reading"), SemanticRecord.fields(root, row).stream().map(SemanticRecord.FieldValue::path).toList());
+    }
+
+    @Test
     public void annotationMappingAndJsonRoundTripKeepIndependentTimesAndQuality() {
         var parsed = (ObjectType) MetadataUtils.parseType(ResolvableType.forClass(Reading.class));
         var type = (ObjectType) DataTypes.fromJsonNow(com.alibaba.fastjson.JSON.parseObject(parsed.toJson().toJSONString()));
