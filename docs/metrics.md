@@ -16,9 +16,9 @@
 
 设备沿现有会话索引调用 `DeviceSessionManager.getDeviceSessionObservations(DeviceSessionObservationRequest)`，请求包含设备 ID、属性投影和 metadata 标记。`properties=null` 读取全部值，空列表不读取 getter，`metadata=true` 才生成描述；例如 `parser.inputBytes` 或可切换解析器的 `parser.selected.inputBytes`。原会话查询不触发新采样，投影后的临时 `MetricSnapshot` 统一由 `ConnectionMetricsInfo.observation` 返回，即 `connections[].metrics.observation`，不传运行对象、读取器或 ByteBuf。
 
-指标计算使用同一会话管理器的 `getDeviceConnectionObservations(DeviceConnectionObservationRequest)` 批量入口。每次只读取已加载且存活的会话连接，同批共享连接仅采样一次；返回节点、连接标识及连接根视图的值快照，不生成地址、固定统计或会话展示明细。实现不理解 parser 等子来源，业务调用方负责资产授权、连接选择和字段投影。节点发现、RPC、超时、取消和覆盖复用原会话链路，不另注册业务模块的观测服务。
+指标计算使用统一的 `getDeviceSessionObservations(DeviceSessionObservationBatchRequest)` 批量入口，沿已加载会话一次组织会话事实、固定连接统计和连接子观测。`statistics.*` 选择会话时间、计数及固定统计，`connections.*` 选择连接观测；空投影只保留会话身份与存活状态，不执行指标 getter。只读取会话时间时不枚举连接；共享连接的固定统计和子观测同批各读取一次。固定统计沿原聚合算法，确认耗时保留样本数和桶，不平均派生值。
 
-`DeviceConnectionObservations` 保留成功空连接、失败节点和不完整设备；调用方按 `isComplete(deviceId)` 判断单个设备，其他设备的缺测不影响健康对象。每次订阅冻结本次发现的节点集合，读取中节点移除仍记为失败，不把不支持新批量入口的旧节点视为成功零值。批量上限由请求契约统一声明，属性投影和 metadata 语义与单设备诊断一致。
+`DeviceSessionObservations` 按设备保留各节点的会话、存活状态、投影统计和关联连接值快照，不生成地址或会话展示明细。未投影的统计字段不能按DTO默认值解释；`statistics(deviceId)` 复用原统计聚合及本次覆盖。成功无会话、节点失败和单设备不完整分别表达，调用方按 `isComplete(deviceId)` 判断。节点发现、RPC、超时及取消沿原会话链路；每次订阅冻结已发现节点集合，旧端不支持或读取中节点移除不能当作成功零值。资产授权及解析器选择由调用方负责，存活过滤由业务投影决定。
 
 显式诊断查询在连接统计的副本上附加观测，不修改来源可能复用的 DTO。只有观测、没有连接统计时，`metrics.available=false`，固定数值字段不得解释为已采样的零；旧来源未携带该字段时按原快照存在语义读取，默认 true。单连接派生汇总保留既有观测快照，多连接汇总不合并观测树，按连接明细保留实例身份；多连接缺少固定统计时仍返回未知。紧凑会话统计只保留可用固定指标，不携带连接观测树；未知固定统计仍省略，既有二进制格式不变。所有已发布构造器保持，诊断的 RPC 与 HTTP 使用同一响应结构；批量计算返回上述轻量快照。
 

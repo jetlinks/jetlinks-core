@@ -215,15 +215,15 @@ public interface DeviceSessionManager {
     }
 
     /**
-     * 批量读取设备关联连接的通用观测，只返回连接身份、值快照和节点覆盖。
-     * 各节点仅访问其已加载且存活的会话，不加载会话或生成展示明细；同批共享连接只采样一次。
+     * 批量读取设备会话事实、固定连接统计及连接子观测，只返回值快照和节点覆盖。
+     * 各节点仅访问已加载会话，存活状态作为事实返回；投影决定统计与子观测，不生成展示明细。
      * 每个请求设备均有结果项，成功无会话/无观测时为空列表；节点失败或旧端不支持不补零。
      * 每次订阅重新冻结会话服务集合，取消及超时沿原会话读取链路；资产权限由调用方负责。
      *
      * @since 1.3.3
      */
-    default Mono<DeviceConnectionObservations> getDeviceConnectionObservations(DeviceConnectionObservationRequest request) {
-        return Mono.error(new UnsupportedOperationException("device connection observations unsupported"));
+    default Mono<DeviceSessionObservations> getDeviceSessionObservations(DeviceSessionObservationBatchRequest request) {
+        return Mono.error(new UnsupportedOperationException("device session batch observations unsupported"));
     }
 
     /**

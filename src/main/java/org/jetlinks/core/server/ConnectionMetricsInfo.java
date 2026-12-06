@@ -26,6 +26,23 @@ import java.util.function.Function;
 @Schema(title = "连接指标快照", description = "单连接或同次读取的连接汇总；固定统计与可选对象观测的可用性分别判断")
 public class ConnectionMetricsInfo {
 
+    /** 按投影读取固定指标；确认统计保留原始样本/桶，由既有聚合规则计算。 */
+    public static ConnectionMetricsInfo capture(ConnectionMetrics source, java.util.Collection<String> properties) {
+        if (source == null) return null;
+        if (properties == null || properties.stream().anyMatch(id -> id.startsWith("ack"))) return source.toInfo();
+        var selected = properties.stream().map(id -> "writeBytes".equals(id) ? "writtenBytes" : id).toList();
+        var values = org.jetlinks.core.monitor.metrics.MetricSet.of(ConnectionMetrics.class).read(source, selected);
+        var fields = new java.util.LinkedHashMap<String, Object>();
+        boolean available = true;
+        for (var entry : values.entrySet()) {
+            available &= entry.getValue().available();
+            if (entry.getValue().available()) fields.put("writtenBytes".equals(entry.getKey()) ? "writeBytes" : entry.getKey(), entry.getValue().value());
+        }
+        var info = org.hswebframework.web.bean.FastBeanCopier.copy(fields, new ConnectionMetricsInfo());
+        info.available = available;
+        return info;
+    }
+
     /**
      * 总读取字节数
      */
