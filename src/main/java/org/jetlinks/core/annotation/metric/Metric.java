@@ -19,15 +19,20 @@ import static java.lang.annotation.ElementType.*;
 @Documented
 @Target({METHOD, FIELD, ANNOTATION_TYPE})
 @Retention(RetentionPolicy.RUNTIME)
-@Expands(key = "metric")
+@Expands(key = Metric.KEY)
 public @interface Metric {
-    @Attr(key = "kind")
+    String KEY = "metric";
+    String KIND = "kind";
+    String UNIT = "unit";
+    String SEMANTIC = "semantic";
+
+    @Attr(key = KIND)
     MetricKind kind() default MetricKind.gauge;
 
     /** @return 既有 ValueUnits 单位 ID；编译后归一到 valueType.unit，不改变数值尺度 */
-    @Attr(key = "unit", ignoreEmpty = true)
+    @Attr(key = UNIT, ignoreEmpty = true)
     String unit() default "";
 
-    @Attr(key = "semantic")
+    @Attr(key = SEMANTIC)
     MetricSemantic semantic() default MetricSemantic.value;
 }

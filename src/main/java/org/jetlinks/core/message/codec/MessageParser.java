@@ -14,6 +14,9 @@ import java.util.List;
  */
 public interface MessageParser extends Disposable {
 
+    /** 连接观测内的协议分帧来源范围。 */
+    String OBSERVATION_SCOPE = "parser";
+
     /**
      * 处理报文.返回处理后的结果.
      *

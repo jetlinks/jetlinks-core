@@ -19,7 +19,8 @@ import java.math.BigDecimal;
  * @see MetadataSemantics
  */
 public final class SemanticRecord {
-    private static final int MAX_DEPTH = 8;
+    /** 字段路径与结果包装链共用的有界遍历深度。 */
+    public static final int MAX_DEPTH = 8;
 
     private SemanticRecord() { }
 
