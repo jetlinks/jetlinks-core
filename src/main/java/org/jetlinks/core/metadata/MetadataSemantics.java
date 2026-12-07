@@ -1,6 +1,8 @@
 package org.jetlinks.core.metadata;
 
 import org.jetlinks.core.config.ConfigKey;
+import org.jetlinks.core.things.ThingMetadata;
+import org.jetlinks.core.metadata.types.ArrayType;
 import org.hswebframework.web.exception.I18nSupportException;
 import org.jetlinks.core.things.relation.Relation;
 import org.jetlinks.core.things.relation.RelationSemantic;
@@ -19,6 +21,8 @@ import java.util.Optional;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.BiPredicate;
+import java.util.function.Consumer;
+import java.util.IdentityHashMap;
 
 /**
  * 统一声明和读取模型中的含义说明，例如“这是温度观测”“这个字段是采样时间”。
@@ -51,6 +55,11 @@ public final class MetadataSemantics {
     public static final String REFERENCE_RELATION_KEY = "relationId";
     public static final String REFERENCE_REVERSE_KEY = "reverse";
     public static final String REFERENCE_LABEL_KEY = "labelProperty";
+    public static final String VALIDITY_KEY = "validity";
+    public static final String FROM_KEY = "from";
+    public static final String TO_KEY = "to";
+    public static final String OPEN_END_KEY = "openEnd";
+    public static final String VALUE_KIND_KEY = "valueKind";
 
     public static final ConfigKey<String[]> SEMANTIC_TYPES =
         ConfigKey.of(SEMANTIC_TYPES_KEY, SEMANTIC_TYPES_KEY, String[].class);
@@ -70,7 +79,7 @@ public final class MetadataSemantics {
     public static final ConfigKey<String> RELATION_SEMANTIC =
         ConfigKey.of(RELATION_SEMANTIC_KEY, RELATION_SEMANTIC_KEY, String.class);
 
-    private static final Map<String, ExpandsMerge> mergeRules = Map.of(
+    private static final Map<String, ExpandsMerge> mergeRules = new LinkedHashMap<>(Map.of(
         SEMANTIC_TYPES.getKey(), same(SEMANTIC_TYPES.getKey(), ExpandsMerge::unorderedEquals),
         SEMANTIC_ID.getKey(), same(SEMANTIC_ID.getKey(), Objects::deepEquals),
         PROPERTY_ROLE.getKey(), same(PROPERTY_ROLE.getKey(), Objects::deepEquals),
@@ -92,7 +101,15 @@ public final class MetadataSemantics {
             OBSERVED_AT_KEY, same(PRESENTATION_KEY + "." + OBSERVED_AT_KEY, Objects::deepEquals),
             QUALITY_KEY, same(PRESENTATION_KEY + "." + QUALITY_KEY, Objects::deepEquals)
         ))
-    );
+    ));
+
+    static {
+        mergeRules.put(VALUE_KIND_KEY, same(VALUE_KIND_KEY, Objects::deepEquals));
+        mergeRules.put(VALIDITY_KEY, ExpandsMerge.object(Map.of(
+            FROM_KEY, same(VALIDITY_KEY + "." + FROM_KEY, Objects::deepEquals),
+            TO_KEY, same(VALIDITY_KEY + "." + TO_KEY, Objects::deepEquals),
+            OPEN_END_KEY, same(VALIDITY_KEY + "." + OPEN_END_KEY, Objects::deepEquals))));
+    }
 
     /**
      * 为原元数据合并入口提供默认规则，例如字段和 getter 声明同一采样时间可以合并，
@@ -106,7 +123,7 @@ public final class MetadataSemantics {
         public Map<String, ExpandsMerge> getRules() {
             Map<String, ExpandsMerge> rules = new LinkedHashMap<>(mergeRules);
             rules.put("metric", ExpandsMerge.object(Map.of()));
-            return rules;
+            return Collections.unmodifiableMap(rules);
         }
     }
 
@@ -114,6 +131,8 @@ public final class MetadataSemantics {
         return ExpandsMerge.requireEqual(equality, () -> new I18nSupportException.NoStackTrace(
             "error.conflicting_metadata_semantics", key));
     }
+
+    private static final Set<String> EXCLUSIVE_VALUE_KINDS = Set.of("observed", "forecast", "nominal", "setpoint");
 
     private MetadataSemantics() {
     }
@@ -137,6 +156,48 @@ public final class MetadataSemantics {
     /** @return 来源声明的领域概念引用；未声明为空，不根据字段名称猜测或访问外部术语服务 */
     public static Optional<String> semanticId(Metadata metadata) {
         return metadata.getExpand(SEMANTIC_ID_KEY).map(value -> text(value, SEMANTIC_ID_KEY));
+    }
+
+    /** 声明来源值的性质；不将 forecast、nominal 或自定义词推断为实时可用容量。 */
+    public static <M extends Metadata> M withValueKind(M metadata, String kind) {
+        return declare(metadata, VALUE_KIND_KEY, text(kind, VALUE_KIND_KEY));
+    }
+
+    /** @return 来源完整词汇；未声明为空，不根据 result 角色、字段名或单位猜测 */
+    public static Optional<String> valueKind(Metadata metadata) {
+        return metadata.getExpand(VALUE_KIND_KEY).map(kind -> text(kind, VALUE_KIND_KEY));
+    }
+
+    /**
+     * 只判断已知值性质的明确矛盾，不判断结构、概念等价或可用性。
+     * calculated 描述加工方式，缺省/开放词不推断互斥；调用方仍需沿原契约校验类型和单位。
+     */
+    public static boolean valueKindsConflict(String first, String second) {
+        return first != null && second != null && !first.equals(second)
+            && EXCLUSIVE_VALUE_KINDS.contains(first) && EXCLUSIVE_VALUE_KINDS.contains(second);
+    }
+
+    /** 声明原字段/记录的有效期路径；模型装配完成后用 validateOutput 检查路径。 */
+    public static <M extends Metadata> M withValidity(M metadata, ValidityMapping mapping) {
+        Map<String, Object> values = new LinkedHashMap<>();
+        values.put(FROM_KEY, text(mapping.from(), VALIDITY_KEY + "." + FROM_KEY));
+        if (mapping.to() != null && !mapping.to().isEmpty()) values.put(TO_KEY, mapping.to());
+        values.put(OPEN_END_KEY, mapping.openEnd());
+        return declare(metadata, VALIDITY_KEY, values);
+    }
+
+    /** @return 明确声明的有效期；未声明为空，缺少终点不自动表示永久有效 */
+    public static Optional<ValidityMapping> validity(Metadata metadata) {
+        Object raw = value(metadata.getExpands(), VALIDITY_KEY);
+        if (raw == null) return Optional.empty();
+        if (!(raw instanceof Map<?, ?> mapping)) throw invalid(VALIDITY_KEY);
+        Object openEnd = mapping.get(OPEN_END_KEY);
+        if (openEnd != null && !(openEnd instanceof Boolean)) throw invalid(VALIDITY_KEY + "." + OPEN_END_KEY);
+        String from = text(mapping.get(FROM_KEY), VALIDITY_KEY + "." + FROM_KEY);
+        Object end = mapping.get(TO_KEY);
+        String to = end == null || "".equals(end) ? null : text(end, VALIDITY_KEY + "." + TO_KEY);
+        if (to == null && !Boolean.TRUE.equals(openEnd)) throw invalid(VALIDITY_KEY + "." + TO_KEY);
+        return Optional.of(new ValidityMapping(from, to, Boolean.TRUE.equals(openEnd)));
     }
 
     /** 声明关系大类，例如告警记录到设备为 about；分类不蕴含传递性或权限继承。 */
@@ -335,8 +396,12 @@ public final class MetadataSemantics {
      * @param output 原输出对象模型，不修改元数据
      */
     public static void validateOutput(ObjectType output) {
+        validateValidity(output, output);
+        valueKind(output);
         String subject = null;
         for (PropertyMetadata field : output.getProperties()) {
+            validateValidity(output, field);
+            valueKind(field);
             propertyRole(field);
             Object marker = value(field.getExpands(), GRAPH_SUBJECT_KEY);
             if (marker != null && !(marker instanceof Boolean)) {
@@ -359,6 +424,70 @@ public final class MetadataSemantics {
                     || LongType.ID.equals(target.getValueType().getId()))) {
                 throw invalid(field.getId() + ".presentation.observedAt: " + mapping.observedAt());
             }
+        }
+    }
+
+    /** 校验作者提交的完整模型；读取历史或权限裁剪后的模型不要调用此入口。 */
+    public static void validateModel(ThingMetadata model) {
+        validateModel(model, output -> { });
+    }
+
+    /** 原语义 owner 可在同一对象作用域补充检查，不注册全局规则或读取实例数据。 */
+    public static void validateModel(ThingMetadata model, Consumer<ObjectType> additional) {
+        validateModel(model, "", Collections.newSetFromMap(new IdentityHashMap<>()), additional);
+    }
+
+    private static void validateModel(ThingMetadata model, String path, Set<Object> visited, Consumer<ObjectType> additional) {
+        if (!visited.add(model)) return;
+        var properties = new ObjectType();
+        properties.setProperties(model.getProperties());
+        properties.setExpands(model.getExpands());
+        validateType(properties, path + "properties", visited, additional);
+        for (var function : model.getFunctions()) {
+            var inputs = new ObjectType();
+            inputs.setProperties(function.getInputs());
+            validateType(inputs, path + "functions." + function.getId() + ".inputs", visited, additional);
+            validateType(function.getOutput(), path + "functions." + function.getId() + ".output", visited, additional);
+        }
+        for (var event : model.getEvents()) {
+            validateType(event.getType(), path + "events." + event.getId(), visited, additional);
+        }
+        for (var module : model.getModules()) validateModel(module, path + "modules." + module.getId() + ".", visited, additional);
+    }
+
+    private static void validateType(DataType type, String path, Set<Object> visited, Consumer<ObjectType> additional) {
+        if (type == null || !visited.add(type)) return;
+        if (type instanceof ArrayType array) {
+            validateType(array.getElementType(), path + "[]", visited, additional);
+        } else if (type instanceof ObjectType output) {
+            try {
+                validateOutput(output);
+                for (var field : output.getProperties()) {
+                    reference(field).ifPresent(reference -> {
+                        if (reference.labelProperty() != null && SemanticRecord.field(output, reference.labelProperty()) == null) {
+                            throw invalid(field.getId() + ".reference.labelProperty: " + reference.labelProperty());
+                        }
+                    });
+                }
+                additional.accept(output);
+            } catch (I18nSupportException error) {
+                throw invalid(path + ": " + (error.getArgs().length == 0 ? error.getMessage() : error.getArgs()[0]));
+            }
+            for (var field : output.getProperties()) validateType(field.getValueType(), path + "." + field.getId(), visited, additional);
+        }
+    }
+
+    private static void validateValidity(ObjectType output, Metadata metadata) {
+        validity(metadata).ifPresent(mapping -> {
+            validateTimePath(output, mapping.from());
+            if (mapping.to() != null) validateTimePath(output, mapping.to());
+        });
+    }
+
+    private static void validateTimePath(ObjectType output, String path) {
+        PropertyMetadata field = SemanticRecord.field(output, path);
+        if (field == null || !(field.getValueType() instanceof LongType || field.getValueType() instanceof DateTimeType)) {
+            throw invalid(VALIDITY_KEY + "." + path);
         }
     }
 

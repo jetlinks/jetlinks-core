@@ -5,7 +5,10 @@ import org.jetlinks.core.metadata.types.DateTimeType;
 import org.jetlinks.core.metadata.types.LongType;
 import org.jetlinks.core.metadata.types.ObjectType;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.math.BigDecimal;
@@ -13,14 +16,12 @@ import java.math.BigDecimal;
 /**
  * 按来源物模型读取一条已经拿到的数据，例如从设备温度快照中读值、采样时间和质量标记。
  * 由展示、投影等消费者调用，不发起查询、不检查权限、不修改或深拷贝原模型与记录。
- * 只访问最多八层的对象字段；多条记录不会自动取最新一条，多个结果也不会自动求和或选第一项。
+ * 按明确路径访问字段，枚举时跳过模型与记录的循环；多条记录不会自动取最新一条或求和。
  *
  * @since 1.3.3
  * @see MetadataSemantics
  */
 public final class SemanticRecord {
-    private static final int MAX_DEPTH = 8;
-
     private SemanticRecord() { }
 
     /**
@@ -44,12 +45,11 @@ public final class SemanticRecord {
     /**
      * 按模型查字段，例如 sensor.value；不读取数据，也不支持 samples[0] 等数组下标或表达式。
      *
-     * @return 来源已声明的字段；路径不存在、超过八层或需要经过数组时返回 null
+     * @return 来源已声明的字段；路径不存在或需要经过数组时返回 null
      */
     public static PropertyMetadata field(DataType output, String path) {
         if (path == null) return null;
         String[] parts = path.split("\\.", -1);
-        if (parts.length > MAX_DEPTH) return null;
         ObjectType owner = objectType(output);
         PropertyMetadata field = null;
         for (String part : parts) {
@@ -85,21 +85,48 @@ public final class SemanticRecord {
      * @return 字段读取结果；自定义角色的原词和结构仍保存在原字段模型中
      */
     public static List<FieldValue> fields(ObjectType type, Map<?, ?> row) {
-        return fields(type, row, "", 0);
-    }
-
-    private static List<FieldValue> fields(ObjectType type, Map<?, ?> row, String prefix, int depth) {
-        if (depth >= MAX_DEPTH) return List.of();
         var result = new ArrayList<FieldValue>();
-        for (var field : type.getProperties()) {
-            String path = prefix.isEmpty() ? field.getId() : prefix + "." + field.getId();
-            Object value = row.get(field.getId());
+        var pending = new ArrayDeque<FieldFrame>();
+        var active = new HashSet<FieldFrame>();
+        var root = new FieldFrame(type, row, "");
+        pending.push(root);
+        active.add(root);
+        while (!pending.isEmpty()) {
+            var frame = pending.peek();
+            if (!frame.fields().hasNext()) {
+                active.remove(pending.pop());
+                continue;
+            }
+            var field = frame.fields().next();
+            String path = frame.prefix().isEmpty() ? field.getId() : frame.prefix() + "." + field.getId();
+            Object value = frame.row().get(field.getId());
             if (field.getValueType() instanceof ObjectType nested && !nested.getProperties().isEmpty()
                 && MetadataSemantics.propertyRoleTerm(field).isEmpty()
-                && value instanceof Map<?, ?> map) result.addAll(fields(nested, map, path, depth + 1));
-            else result.add(new FieldValue(field, path, value, type, row));
+                && value instanceof Map<?, ?> map) {
+                var child = new FieldFrame(nested, map, path);
+                if (active.add(child)) pending.push(child);
+            } else {
+                result.add(new FieldValue(field, path, value, frame.type(), frame.row()));
+            }
         }
         return result;
+    }
+
+    /** 只在当前路径检测模型/记录身份，共享子树仍可从不同字段展开。 */
+    private record FieldFrame(ObjectType type, Map<?, ?> row, String prefix, Iterator<PropertyMetadata> fields) {
+        FieldFrame(ObjectType type, Map<?, ?> row, String prefix) {
+            this(type, row, prefix, type.getProperties().iterator());
+        }
+
+        @Override
+        public boolean equals(Object value) {
+            return value instanceof FieldFrame other && type == other.type && row == other.row;
+        }
+
+        @Override
+        public int hashCode() {
+            return 31 * System.identityHashCode(type) + System.identityHashCode(row);
+        }
     }
 
     /**
@@ -175,6 +202,39 @@ public final class SemanticRecord {
         String path = MetadataSemantics.observation(item.field()).quality();
         FieldValue value = path == null ? null : value(item.owner(), item.row(), path);
         return value == null ? null : value.value();
+    }
+
+    /**
+     * 已解析的事实有效期。to=null 仅表示来源明确允许开放结束，不表示未知时间。
+     * 计划窗口与执行窗口需要自己的来源字段，不能以本值代替。
+     */
+    public record Validity(long from, Long to) {
+        /** @return 是否覆盖整个非空半开区间；仅覆盖起点不能证明期间一直有效 */
+        public boolean covers(long start, long end) {
+            return start < end && from <= start && (to == null || end <= to);
+        }
+    }
+
+    /** @return 当前字段声明的有效期；未声明、值缺失/错误或空/反向区间返回 null */
+    public static Validity validity(FieldValue item) {
+        return readValidity(item.field(), item.owner(), item.row());
+    }
+
+    /** @return 整条记录声明的有效期；不从任意带时间字段或字段级声明推断 */
+    public static Validity validity(ObjectType type, Map<?, ?> row) {
+        return readValidity(type, type, row);
+    }
+
+    private static Validity readValidity(Metadata metadata, ObjectType owner, Map<?, ?> row) {
+        var mapping = MetadataSemantics.validity(metadata).orElse(null);
+        if (mapping == null) return null;
+        Long from = timestamp(value(owner, row, mapping.from()));
+        if (from == null) return null;
+        FieldValue end = mapping.to() == null ? null : value(owner, row, mapping.to());
+        if (mapping.to() != null && (end == null || !end.row().containsKey(end.field().getId()))) return null;
+        Long to = timestamp(end);
+        if (to == null && (!mapping.openEnd() || (end != null && end.value() != null))) return null;
+        return to != null && to <= from ? null : new Validity(from, to);
     }
 
     /**
