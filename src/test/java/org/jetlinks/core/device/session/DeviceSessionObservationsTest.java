@@ -2,6 +2,7 @@ package org.jetlinks.core.device.session;
 
 import org.jetlinks.core.metadata.types.ObjectType;
 import org.jetlinks.core.monitor.metrics.MetricSnapshot;
+import org.jetlinks.core.server.ConnectionMetricsInfo;
 import org.jetlinks.core.utils.MetadataUtils;
 import org.jetlinks.core.utils.json.ObjectMappers;
 import org.junit.Test;
@@ -85,6 +86,47 @@ public class DeviceSessionObservationsTest {
         assertEquals(List.of("parser.inputBytes"), request.connections());
         assertTrue(request.includes("statistics"));
         assertFalse(new DeviceSessionObservationBatchRequest(List.of("one"), List.of(), false).includes("connections"));
+        assertEquals(List.of(), request.connectionMetrics());
+        var fixed = new DeviceSessionObservationBatchRequest(List.of("one"),
+            List.of("connections.metrics.readBytes", "connections.metrics.writeBytes"), false);
+        assertEquals(List.of("readBytes", "writeBytes"), fixed.connectionMetrics());
+        assertTrue(fixed.includes("connections.metrics"));
+        for (var properties : List.of(List.of("connections"), List.of("connections.metrics"))) {
+            var all = new DeviceSessionObservationBatchRequest(List.of("one"), properties, false);
+            assertNull(all.connectionMetrics());
+            assertTrue(all.includes("connections.metrics"));
+        }
+    }
+
+    @Test
+    public void fixedConnectionEvidenceRoundTripsWithoutParserOrPrecisionLoss() throws Exception {
+        var metrics = new ConnectionMetricsInfo(Long.MAX_VALUE, Long.MAX_VALUE - 1, 10, 20, Long.MAX_VALUE - 2, 0, 0);
+        var original = new DeviceSessionObservations.Connection("node", "same-route", null, metrics, "fixed-owner", 123L);
+        var bytes = new ByteArrayOutputStream();
+        try (var output = new ObjectOutputStream(bytes)) { output.writeObject(original); }
+        try (var input = new ObjectInputStream(new ByteArrayInputStream(bytes.toByteArray()))) {
+            assertFixedEvidence((DeviceSessionObservations.Connection) input.readObject());
+        }
+        var json = ObjectMappers.JSON_MAPPER;
+        assertFixedEvidence(json.readValue(json.writeValueAsBytes(original), DeviceSessionObservations.Connection.class));
+        var legacy = new DeviceSessionObservations.Connection("node", "connection", new MetricSnapshot("connection", "parser-owner", 10, Map.of()));
+        var payload = json.valueToTree(legacy);
+        ((com.fasterxml.jackson.databind.node.ObjectNode) payload).remove(List.of("metrics", "instanceId", "sampledAt"));
+        var restored = json.treeToValue(payload, DeviceSessionObservations.Connection.class);
+        assertNull(restored.metrics());
+        assertNull(restored.instanceId());
+        assertNull(restored.sampledAt());
+        assertEquals("parser-owner", restored.observation().instanceId());
+    }
+
+    private static void assertFixedEvidence(DeviceSessionObservations.Connection connection) {
+        assertNull(connection.observation());
+        assertEquals("fixed-owner", connection.instanceId());
+        assertEquals(Long.valueOf(123), connection.sampledAt());
+        assertTrue(connection.metrics().isAvailable());
+        assertEquals(Long.MAX_VALUE, connection.metrics().getReadBytes());
+        assertEquals(Long.MAX_VALUE - 1, connection.metrics().getWriteBytes());
+        assertEquals(Long.MAX_VALUE - 2, connection.metrics().getTotalMessages());
     }
 
     @Test
@@ -109,5 +151,9 @@ public class DeviceSessionObservationsTest {
         var request = (ObjectType) MetadataUtils.parseType(ResolvableType.forClass(DeviceSessionObservationBatchRequest.class));
         assertEquals("array", request.getProperty("deviceIds").orElseThrow().getValueType().getId());
         assertEquals("boolean", request.getProperty("metadata").orElseThrow().getValueType().getId());
+        var connection = (ObjectType) MetadataUtils.parseType(ResolvableType.forClass(DeviceSessionObservations.Connection.class));
+        assertEquals("object", connection.getProperty("metrics").orElseThrow().getValueType().getId());
+        assertEquals("string", connection.getProperty("instanceId").orElseThrow().getValueType().getId());
+        assertEquals("long", connection.getProperty("sampledAt").orElseThrow().getValueType().getId());
     }
 }

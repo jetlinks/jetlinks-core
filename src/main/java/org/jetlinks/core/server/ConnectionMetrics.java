@@ -14,6 +14,12 @@ import org.jetlinks.core.monitor.metrics.*;
 public interface ConnectionMetrics {
 
     /**
+     * 固定计数所属运行实例的稳定身份；计数重置或owner替换时必须变化。
+     * 旧来源默认未知，不能以连接ID、采样时间或对象哈希补造速率基线。
+     */
+    default String instanceId() { return null; }
+
+    /**
      * 获取总读取字节数
      *
      * @return 总读取字节数

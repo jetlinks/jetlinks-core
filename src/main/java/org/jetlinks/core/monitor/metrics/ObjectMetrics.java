@@ -46,6 +46,9 @@ public final class ObjectMetrics<T> implements Metrics, Disposable, ObjectMetric
     /** @return owner生命周期内预留一次的稳定编号，只需保存一个long */
     public static long newInstanceId() { return sequence.incrementAndGet(); }
 
+    /** 在响应边界生成包含本进程启动身份的编号，owner仅需常驻原始long。 */
+    public static String instanceId(long instanceId) { return epoch + ":" + instanceId; }
+
     @Override
     public ObjectMetrics<?> observation() { return this; }
 
@@ -202,7 +205,7 @@ public final class ObjectMetrics<T> implements Metrics, Disposable, ObjectMetric
                 path.remove(source);
             }
         }
-        return new MetricSnapshot(scope, epoch + ":" + instanceId, sampledAt, values,
+        return new MetricSnapshot(scope, instanceId(instanceId), sampledAt, values,
                                   children, includeMetadata ? definition.getMetadata().toJson() : null);
     }
 }

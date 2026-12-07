@@ -2,6 +2,10 @@
 
 ## Parser 与设备连接观测
 
+固定统计不依赖 parser 或对象观测；仅有固定统计的连接，其 `observation` 可以为空。消费新增明细需配套 Core/Supports，并在遍历子观测前判空，不能把固定计数的实例身份当作 parser 身份。
+
+批量会话查询以 `connections.metrics.readBytes/writeBytes/totalMessages` 选择逐连接固定统计，响应位于 `connections[].metrics`，复用同次读取的 `ConnectionMetricsInfo`；仅请求的字段可解释，`null` 或 `available=false` 不可补零。`connections[].instanceId` 标识固定计数 owner，`sampledAt` 为本次捕获时间；跨节点以节点及实例身份去重，身份未知时不能建立速率或累计差值基线。共享连接同批只读一次，重建或计数重置须更换实例身份。原 `connections[].observation` 保留 parser 等可选观测及其独立身份；旧三参数响应构造器和原投影继续可用，旧节点缺少新增固定证据时保持未知，不从会话汇总反推。
+
 `message.codec.ParserMetrics` 描述解析器实例的弱一致只读事实，`MessageParser.observation()` 与 `ClientConnection.observation()` 可选返回只在本次读取内使用的 `ObjectMetrics` 引用。来源可共享引用或按需创建；基础parser和Detected包装器只保留计数与稳定实例编号，每次读取时生成引用，不长期保存通用观测对象。旧实现返回null表示未接入，不表示已采样的零值。
 
 `AbstractMessageParser` 用原始字段记录输入片段/字节、输出帧/字节、丢弃操作/字节、解析异常、累计溢出、空闲和未解析长度重置，以及当前累计缓冲状态。正常半包等待不计为错包，读指针前进不推断丢包数量，释放累计缓冲不代表下游已消费帧。未等待或尚无失败时，相应时刻为 null。协议校验和序号事实由实际协议实现补充，成功成帧不等于解码或设备业务成功。
