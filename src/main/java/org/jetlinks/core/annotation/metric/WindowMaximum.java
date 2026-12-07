@@ -20,7 +20,7 @@ import static java.lang.annotation.ElementType.*;
 @Retention(RetentionPolicy.RUNTIME)
 @Gauge
 @Statistic(value = MetricStatistic.maximum, scope = "fixedWindow")
-@Expands(key = "metric")
+@Expands(key = Metric.KEY)
 public @interface WindowMaximum {
     @Attr(key = "availableProperty")
     String available() default "available";

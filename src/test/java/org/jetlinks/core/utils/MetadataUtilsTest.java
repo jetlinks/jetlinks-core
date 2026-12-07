@@ -21,13 +21,17 @@ import org.jetlinks.core.annotation.ui.FormField;
 import org.jetlinks.core.annotation.command.ModuleEventListener;
 import org.jetlinks.core.metadata.DataType;
 import org.jetlinks.core.metadata.ExpandsMerge;
+import org.jetlinks.core.metadata.types.ArrayType;
 import org.jetlinks.core.metadata.types.DateTimeType;
 import org.jetlinks.core.metadata.types.ObjectType;
+import org.jetlinks.core.metadata.types.StringType;
 import org.jetlinks.core.utils.json.ObjectMappers;
 import org.junit.Assert;
 import org.junit.Test;
 import org.springframework.core.ResolvableType;
 import org.springframework.core.annotation.AliasFor;
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
 
 import java.lang.annotation.Inherited;
 import java.lang.annotation.Retention;
@@ -117,6 +121,43 @@ public class MetadataUtilsTest {
         ObjectType type = (ObjectType) MetadataUtils.parseType(ResolvableType.forType(CollectionsTest.class));
 
         System.out.println(JSON.toJSONString(type, SerializerFeature.PrettyFormat));
+    }
+
+    @Test
+    public void asyncGenericObjectKeepsItsRowType() {
+        var pageType = ResolvableType.forClassWithGenerics(GenericPage.class, MetadataRow.class);
+        var expected = (ObjectType) MetadataUtils.parseType(pageType);
+        var actual = (ObjectType) MetadataUtils.parseType(ResolvableType.forClassWithGenerics(Mono.class, pageType));
+        var rows = (ArrayType) actual.getProperty("data").orElseThrow().getValueType();
+        Assert.assertTrue(rows.getElementType() instanceof ObjectType);
+        Assert.assertEquals(expected.toJson(), actual.toJson());
+    }
+
+    @Test
+    public void asyncCollectionKeepsOneArrayLayer() {
+        var listType = ResolvableType.forClassWithGenerics(List.class, MetadataRow.class);
+        var actual = (ArrayType) MetadataUtils.parseType(ResolvableType.forClassWithGenerics(Mono.class, listType));
+        Assert.assertTrue(actual.getElementType() instanceof ObjectType);
+        Assert.assertTrue(((ObjectType) actual.getElementType()).getProperty("name").isPresent());
+    }
+
+    @Test
+    public void publisherKeepsItsExistingScalarAndItemSemantics() {
+        Assert.assertTrue(MetadataUtils.parseType(ResolvableType.forClassWithGenerics(Mono.class, String.class))
+                              instanceof StringType);
+        var actual = MetadataUtils.parseType(ResolvableType.forClassWithGenerics(Flux.class, MetadataRow.class));
+        Assert.assertTrue(actual instanceof ObjectType);
+        Assert.assertTrue(((ObjectType) actual).getProperty("name").isPresent());
+    }
+
+    public static class GenericPage<T> {
+        @Schema
+        public List<T> data;
+    }
+
+    public static class MetadataRow {
+        @Schema
+        public String name;
     }
 
     @Test

@@ -17,8 +17,10 @@ import static java.lang.annotation.ElementType.*;
 @Documented
 @Target({METHOD, FIELD, ANNOTATION_TYPE})
 @Retention(RetentionPolicy.RUNTIME)
-@Expands(key = "metric")
+@Expands(key = Metric.KEY)
 public @interface Attempt {
-    @Attr(key = "attempt")
+    String KEY = "attempt";
+
+    @Attr(key = KEY)
     MetricAttempt value();
 }

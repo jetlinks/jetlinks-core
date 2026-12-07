@@ -64,6 +64,81 @@ public class AbstractMessageParserTest {
         }
     }
 
+    @Test
+    public void shouldCompactConsumedBytesDuringContinuousResynchronization() {
+        int[] maximumCapacity = {0};
+        AbstractMessageParser parser = new AbstractMessageParser(1024) {
+            @Override
+            protected void handle(ByteBuf buffer, List<ByteBuf> frames) {
+                maximumCapacity[0] = Math.max(maximumCapacity[0], buffer.capacity());
+                if (buffer.readableBytes() > 1) {
+                    buffer.skipBytes(buffer.readableBytes() - 1);
+                }
+            }
+        };
+        try {
+            for (int i = 0; i < 4096; i++) {
+                ByteBuf input = Unpooled.buffer(64).writeZero(64);
+                try {
+                    assertTrue(parser.handle(EncodedMessage.simple(input)).isEmpty());
+                } finally {
+                    input.release();
+                }
+            }
+            assertTrue("consumed bytes must not accumulate in capacity", maximumCapacity[0] <= 1024);
+        } finally {
+            parser.dispose();
+        }
+    }
+
+    @Test
+    public void shouldNotOverwriteOutstandingRetainedFrameWhenCompacting() {
+        MinSizeParser parser = new MinSizeParser(1024, 0, 0, 2);
+        ByteBuf first = Unpooled.wrappedBuffer(new byte[]{1, 2, 3});
+        ByteBuf second = Unpooled.wrappedBuffer(new byte[]{4, 5});
+        ByteBuf firstFrame = null;
+        ByteBuf secondFrame = null;
+        try {
+            firstFrame = parser.handle(EncodedMessage.simple(first)).get(0).getPayload();
+            secondFrame = parser.handle(EncodedMessage.simple(second)).get(0).getPayload();
+            assertEquals(1, firstFrame.getByte(0));
+            assertEquals(2, firstFrame.getByte(1));
+            assertEquals(3, secondFrame.getByte(0));
+            assertEquals(4, secondFrame.getByte(1));
+        } finally {
+            if (firstFrame != null) firstFrame.release();
+            if (secondFrame != null) secondFrame.release();
+            first.release();
+            second.release();
+            parser.dispose();
+        }
+    }
+
+    @Test
+    public void shouldContinueAfterDiscardingWithoutEmittingAFrame() {
+        AbstractMessageParser parser = new AbstractMessageParser(1024) {
+            @Override
+            protected void handle(ByteBuf buffer, List<ByteBuf> frames) {
+                if (buffer.getByte(buffer.readerIndex()) == 0) {
+                    buffer.skipBytes(1);
+                } else if (buffer.readableBytes() >= 2) {
+                    frames.add(buffer.readRetainedSlice(2));
+                }
+            }
+        };
+        ByteBuf input = Unpooled.wrappedBuffer(new byte[]{0, 0, 1, 2});
+        List<? extends EncodedMessage> frames = List.of();
+        try {
+            frames = parser.handle(EncodedMessage.simple(input));
+            assertEquals(1, frames.size());
+            assertEquals(1, frames.get(0).getPayload().getByte(0));
+        } finally {
+            frames.forEach(frame -> frame.getPayload().release());
+            input.release();
+            parser.dispose();
+        }
+    }
+
     @Test(expected = IllegalStateException.class)
     public void shouldThrowWhenExceedLimit() {
         int max = 16;

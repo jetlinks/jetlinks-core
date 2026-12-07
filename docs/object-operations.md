@@ -2,6 +2,10 @@
 
 状态：已实现首期通用 SPI、relation 适配和后端接口。本文维护对象操作及语义契约；Monitor 采集与传播、本体业务模板继续在各自原文档维护。具体来源的支持范围与集中验证见第 9 节。
 
+字段元数据即使在解析时已按当前语言生成 name／description，仍保留原声明的 `i18nKeys`。命令模板和 RPC 可以缓存／传递同一模型，再通过 `getI18nName(locale)`、`getI18nDescription(locale)` 或来源的展示投影读取请求语言；原 name／description 仍作为默认文案，不因读取其他语言而修改共享模型。
+
+异步输出解析在解包 Publisher 时保留完整泛型：`Mono<Page<T>>` 与 `Page<T>` 的字段模型一致，`Mono<List<T>>` 为一层数组；`Flux<T>` 的元数据继续描述单次发射项 T，不改变命令的数据流执行语义。
+
 实现保留“通用物模型 + 一个实例操作 SPI + 原关系/命令能力”。收敛事项见 7.2，官方文献对照见 7.3，契约见 7.4，按需求扩展的边界见 7.6。未将所有业务来源一次性迁移；旧来源只暴露原先具备的能力。
 
 ## 1. 目标与模块边界
@@ -167,7 +171,9 @@ supports [PR #51](https://github.com/jetlinks/jetlinks-supports/pull/51)；初�
 
 语义键及类型化读取集中在 core.metadata.MetadataSemantics；不向 Metadata 基础接口堆叠各类语义 getter，也不再维护一份语义状态。
 
-Java 声明复用 `MetadataUtils` 的组合注解解析：`@SemanticRole` 声明字段角色，`@SemanticTypes` 声明模型角色，`@FunctionSemantics` 在命令类或处理方法上显式声明 query/action；未声明的功能保持未知。枚举值映射为标准字符串或数组，未知扩展词仍可通过原 `@Expands/@Attr` 使用。`@GraphSubject` 只标记结果所属对象，不隐含记录 identity；记录自身 ID 应独立声明。带语义注解的字段仍需非隐藏 `@Schema`，不能通过展示注解意外公开私有字段。
+Java 声明复用 `MetadataUtils` 的组合注解解析：`@SemanticRole` 声明字段角色，`@SemanticTypes` 声明模型角色，`@SemanticId` 引用领域概念，`@FunctionSemantics` 和 `@EventSemantics` 声明功能及事件语义，`@Observation` 声明采样时间与质量，`@PropertyReference` 声明对象引用，`@Presentation` 声明主值等展示含义。未声明的功能保持未知，枚举值映射为标准字符串或数组。`@GraphSubject` 只标记结果所属对象，不隐含记录 identity；记录自身 ID 应独立声明。带语义注解的字段仍需非隐藏 `@Schema`，不能通过展示注解意外公开私有字段。
+
+业务模型和业务组合注解禁止直接使用 `@Expands/@Attr` 声明本体语义键，包括 `semanticRole`、`semanticTypes`、`semanticId`、`functionKind`、`eventKind`、`graphSubject`、`presentation` 和 `reference` 等；必须使用 core 已有的统一注解。确有缺口时先完善所属通用定义，不在业务模块另建同义声明。统一注解内部仍通过 `Expands` 编码原物模型扩展；动态模型沿 `MetadataSemantics` 等正式构造 API 声明。原 JSON/codec 中的未知扩展词继续保留，该传输兼容能力不作为业务直接手写语义注解的入口。
 
 `@Presentation(primary=true, observedAt="sampleTime")` 将主值绑定到实际采样时间字段，允许多主值；不使用查询时间代替采样时间。`observedAt` 支持最多 8 段的对象路径，目标必须是 date/long。可选空值通过 `@Attr(ignoreEmpty=true)` 省略，false/0 保留；不增加旧字段的空默认键。`MetadataSemantics.validateOutput` 拒绝多主体、无效时间路径和已知语义冲突；相同声明可合并。原物模型 JSON/codec/RPC 继续承载这些元数据，不建立平行扫描器或传输模型。
 

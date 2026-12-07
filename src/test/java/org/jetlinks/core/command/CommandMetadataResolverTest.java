@@ -91,6 +91,20 @@ public class CommandMetadataResolverTest {
     }
 
     @Test
+    public void cachedFieldMetadataKeepsLanguageKeysAcrossSerialization() {
+        ObjectType cached = LocaleUtils.doWith(Locale.CHINESE, () ->
+            (ObjectType) CommandMetadataResolver.resolveOutput(ResolvableType.forClass(LocalizedEntity.class)));
+        PropertyMetadata name = cached.getProperty("name").orElseThrow();
+        assertEquals("默认标题", name.getName());
+        assertEquals("Device name", name.getI18nName(Locale.ENGLISH));
+        assertEquals("Device name description", name.getI18nDescription(Locale.ENGLISH));
+        ObjectType restored = new ObjectType();
+        restored.fromJson(cached.toJson());
+        assertEquals("Device name", restored.getProperty("name").orElseThrow().getI18nName(Locale.ENGLISH));
+        assertEquals("默认标题", name.getName());
+    }
+
+    @Test
     public void testCommandGetterMessagesUseSchemaNameAndDeclaringClass() {
         for (Class<?> commandType : List.of(LocalizedCommand.class, LocalizedChildCommand.class)) {
             for (Locale locale : List.of(Locale.ENGLISH, Locale.CHINESE, Locale.ENGLISH)) {

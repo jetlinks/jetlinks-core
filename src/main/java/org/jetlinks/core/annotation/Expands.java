@@ -9,7 +9,8 @@ import static java.lang.annotation.ElementType.*;
 /**
  * 使用注解来定义扩展信息,在实体属性,get方法参数上使用.
  * <p>
- * 建议使用注解继承的方式来定义通用的拓展信息.
+ * 业务本体语义必须使用 SemanticRole、SemanticTypes、Observation 等统一注解，禁止直接拼写语义键。
+ * 本注解用于通用注解的底层编码及非语义自定义选项；业务组合注解同样复用已有的语义注解。
  *
  * @author zhouhao
  * @see Metadata#getExpands()

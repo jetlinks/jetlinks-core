@@ -26,6 +26,30 @@ import java.util.Set;
 import static org.junit.Assert.*;
 
 public class DeviceSessionStatisticsTest {
+    public interface Observation { @org.jetlinks.core.annotation.metric.Gauge long getValue(); }
+
+    @Test
+    public void compactStatisticsOmitUnknownCountersAndConnectionObservationDetails() throws Exception {
+        var view = new org.jetlinks.core.monitor.metrics.ObjectMetrics<>(Observation.class, () -> 1);
+        var observation = view.sample("connection");
+        var metrics = new ConnectionMetricsInfo(10, 0, 1, 2, 0, 0, 0).withObservation(observation);
+        metrics.setAvailable(false);
+        assertNull(copy(statistics(metrics)).getMetrics());
+        var detail = new DeviceConnectionInfo();
+        detail.setMetrics(metrics);
+        var session = new DeviceSessionInfo();
+        session.setConnections(List.of(detail));
+        var unknown = DeviceSessionStatistics.fromSessions(List.of(session));
+        assertEquals(Long.valueOf(1), unknown.getConnectionCount());
+        assertNull(unknown.getMetrics());
+        metrics.setAvailable(true);
+        var measured = DeviceSessionStatistics.fromSessions(List.of(session));
+        assertEquals(10, measured.getMetrics().getReadBytes());
+        assertNull(measured.getMetrics().getObservation());
+        assertNull(copy(statistics(metrics)).getMetrics().getObservation());
+        assertSame(observation, metrics.getObservation());
+    }
+
     @Test
     public void externalFormPreservesAllMetricsAndCoverage() throws Exception {
         var m = metrics(100, 1_000_000);

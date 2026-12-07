@@ -160,6 +160,23 @@ public interface ByteLayout {
     int byteLength();
 
     /**
+     * 是否保持字节原样。原样布局不受名义宽度限制，也不需要知道元素边界。
+     */
+    default boolean isIdentity() {
+        return false;
+    }
+
+    /**
+     * 判断布局能否覆盖一个完整数据单元；低层 reorder 仍可用于显式局部窗口。
+     * 动态分组布局应同时检查分组对齐，自定义布局可覆盖此方法声明约束。
+     *
+     * @param length 当前值或数组元素的字节数，不能使用整个报文或数组的总长度代替
+     */
+    default boolean isByteLengthSupported(int length) {
+        return length >= 0 && (isIdentity() || byteLength() < 0 || byteLength() == length);
+    }
+
+    /**
      * 重新排列字节顺序
      *
      * <p>根据布局的索引转换器规则，重新排列输入字节缓冲区的字节顺序。
@@ -167,7 +184,7 @@ public interface ByteLayout {
      *
      * <p><strong>操作说明：</strong>
      * <ul>
-     *   <li>读取输入字节缓冲区中的所有字节</li>
+     *   <li>固定布局只处理声明的范围，动态布局处理全部可读字节；完整值边界由 Codec 校验</li>
      *   <li>根据索引转换器数组重新排列字节</li>
      *   <li>将重排后的字节写回原缓冲区</li>
      *   <li>返回修改后的缓冲区</li>
