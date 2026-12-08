@@ -4,6 +4,7 @@ import org.jetlinks.core.device.DeviceFeatures;
 import org.jetlinks.core.message.codec.DefaultTransport;
 import org.jetlinks.core.metadata.FirmwareMetadata;
 import org.jetlinks.core.metadata.FirmwareMetadataContext;
+import org.jetlinks.core.metadata.MetadataFeature;
 import org.junit.Test;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
@@ -13,6 +14,17 @@ import java.util.Optional;
 import static org.junit.Assert.assertSame;
 
 public class CompositeProtocolSupportTest {
+
+    @Test
+    public void collectorMappingIsAnOptInTransportFeature() {
+        CompositeProtocolSupport support = new CompositeProtocolSupport();
+        support.addFeature(DefaultTransport.MQTT, MetadataFeature.collectorReportMapping);
+
+        StepVerifier.create(support.getFeatures(DefaultTransport.MQTT).map(feature -> feature.getId()))
+                    .expectNext("collectorReportMapping")
+                    .verifyComplete();
+        StepVerifier.create(support.getFeatures(DefaultTransport.TCP)).verifyComplete();
+    }
 
     @Test
     public void testAddFirmwareSupport() {

@@ -21,7 +21,10 @@ public enum MetadataFeature implements Feature {
     eventNotModifiable("物模型事件不可修改"),
     eventNotDeletable("物模型事件不可删除"),
 
-    diffMetadataSameProduct("同一个产品,设备物模型数据可能不同")
+    diffMetadataSameProduct("同一个产品,设备物模型数据可能不同"),
+
+    /** 允许将标准数采上报中的点位绑定到本协议设备的属性。 */
+    collectorReportMapping("支持数采上报映射为设备属性")
     ;
 
     private final String name;
