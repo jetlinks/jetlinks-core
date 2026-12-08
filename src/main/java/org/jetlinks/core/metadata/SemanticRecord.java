@@ -205,6 +205,39 @@ public final class SemanticRecord {
     }
 
     /**
+     * 已解析的事实有效期。to=null 仅表示来源明确允许开放结束，不表示未知时间。
+     * 计划窗口与执行窗口需要自己的来源字段，不能以本值代替。
+     */
+    public record Validity(long from, Long to) {
+        /** @return 是否覆盖整个非空半开区间；仅覆盖起点不能证明期间一直有效 */
+        public boolean covers(long start, long end) {
+            return start < end && from <= start && (to == null || end <= to);
+        }
+    }
+
+    /** @return 当前字段声明的有效期；未声明、值缺失/错误或空/反向区间返回 null */
+    public static Validity validity(FieldValue item) {
+        return readValidity(item.field(), item.owner(), item.row());
+    }
+
+    /** @return 整条记录声明的有效期；不从任意带时间字段或字段级声明推断 */
+    public static Validity validity(ObjectType type, Map<?, ?> row) {
+        return readValidity(type, type, row);
+    }
+
+    private static Validity readValidity(Metadata metadata, ObjectType owner, Map<?, ?> row) {
+        var mapping = MetadataSemantics.validity(metadata).orElse(null);
+        if (mapping == null) return null;
+        Long from = timestamp(value(owner, row, mapping.from()));
+        if (from == null) return null;
+        FieldValue end = mapping.to() == null ? null : value(owner, row, mapping.to());
+        if (mapping.to() != null && (end == null || !end.row().containsKey(end.field().getId()))) return null;
+        Long to = timestamp(end);
+        if (to == null && (!mapping.openEnd() || (end != null && end.value() != null))) return null;
+        return to != null && to <= from ? null : new Validity(from, to);
+    }
+
+    /**
      * 将来源声明为 long/date 的时间字段读为 Unix 毫秒；来源应先约定时间单位，不在此猜测秒或毫秒。
      * 例如设备快照的 timestamp 已是毫秒，日期字段则使用原 DateTimeType 解析规则。
      *
