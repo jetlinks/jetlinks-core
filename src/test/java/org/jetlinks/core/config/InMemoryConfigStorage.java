@@ -19,6 +19,22 @@ public class InMemoryConfigStorage implements ConfigStorage {
     private final ConcurrentMap<String, Object> storage = new ConcurrentHashMap<>();
 
     @Override
+    public boolean supportsCompareAndSet() {
+        return true;
+    }
+
+    @Override
+    public Mono<Boolean> compareAndSet(String key, Object expected, Map<String, Object> updates) {
+        return Mono.fromSupplier(() -> {
+            synchronized (storage) {
+                if (!java.util.Objects.equals(storage.get(key), expected)) return false;
+                storage.putAll(updates);
+                return true;
+            }
+        });
+    }
+
+    @Override
     public Mono<Value> getConfig(String key) {
         return Mono.justOrEmpty(Optional.of(key).map(storage::get))
                    .map(Value::simple)

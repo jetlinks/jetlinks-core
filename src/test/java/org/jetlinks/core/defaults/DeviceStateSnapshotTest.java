@@ -1,0 +1,155 @@
+package org.jetlinks.core.defaults;
+
+import org.jetlinks.core.device.*;
+import org.jetlinks.core.message.interceptor.DeviceMessageSenderInterceptor;
+import org.junit.Test;
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
+import reactor.core.publisher.Sinks;
+import reactor.core.scheduler.Schedulers;
+
+import java.util.concurrent.atomic.AtomicReference;
+
+import static org.junit.Assert.*;
+
+public class DeviceStateSnapshotTest {
+    private DefaultDeviceOperator operator() {
+        return operator(new TestConfigStorage(), device -> Mono.just(DeviceState.online));
+    }
+
+    private DefaultDeviceOperator operator(TestConfigStorage storage, DeviceStateChecker checker) {
+        TestProtocolSupport protocols = new TestProtocolSupport();
+        StandaloneDeviceMessageBroker broker = new StandaloneDeviceMessageBroker();
+        return new DefaultDeviceOperator("state-test", new TestProtocolSupport(), id -> Mono.just(storage),
+            broker, new TestDeviceRegistry(protocols, broker), DeviceMessageSenderInterceptor.DO_NOTING, checker);
+    }
+
+    @Test
+    public void repeatedConfirmationPreservesContinuousStart() {
+        DefaultDeviceOperator device = operator();
+        device.offline().block();
+        DeviceStateSnapshot first = device.getStateSnapshot().block();
+        device.offline().block();
+        DeviceStateSnapshot second = device.getStateSnapshot().block();
+        assertNotNull(first.getValueSince());
+        assertEquals(first.getValueSince(), second.getValueSince());
+        assertEquals(first.getRevision() + 1, second.getRevision());
+        assertEquals(DeviceState.offline, second.getState());
+    }
+
+    @Test
+    public void legacyCurrentValueDoesNotInventAnEarlierStart() {
+        TestConfigStorage storage = new TestConfigStorage();
+        storage.setConfig("state", DeviceState.offline).block();
+        storage.setConfig("offlineTime", 1L).block();
+        DefaultDeviceOperator device = operator(storage, ignored -> Mono.just(DeviceState.offline));
+        assertNull(device.getStateSnapshot().block().getValueSince());
+        device.offline().block();
+        assertNull(device.getStateSnapshot().block().getValueSince());
+        device.online("node", "session").block();
+        assertNotNull(device.getStateSnapshot().block().getValueSince());
+        device.offline().block();
+        assertNotNull(device.getStateSnapshot().block().getValueSince());
+    }
+
+    @Test
+    public void oldConnectionCannotCloseReusedSessionId() {
+        DefaultDeviceOperator device = operator();
+        long now = System.currentTimeMillis();
+        device.online("node", "same-session-id", null, now - 2000, now - 2000).block();
+        device.online("node", "same-session-id", null, now - 1000, now - 1000).block();
+        DeviceStateSnapshot current = device.getStateSnapshot().block();
+        assertFalse(device.offline("node", "same-session-id", now - 2000).block());
+        assertEquals(current.getRevision(), device.getStateSnapshot().block().getRevision());
+        assertEquals(DeviceState.online, device.getState().block().byteValue());
+        assertTrue(device.offline("node", "same-session-id", now - 1000).block());
+    }
+
+    @Test
+    public void laterConfirmationTimeDoesNotRestartSameSession() {
+        DefaultDeviceOperator device = operator();
+        long start = System.currentTimeMillis() - 2000;
+        device.online("node", "session", null, start, start).block();
+        device.online("node", "session", null, start + 1000, start).block();
+        assertEquals(Long.valueOf(start), device.getStateSnapshot().block().getValueSince());
+        device.online("node", "session", null, start + 1500).block();
+        assertEquals(Long.valueOf(start), device.getStateSnapshot().block().getValueSince());
+    }
+
+    @Test
+    public void lateOrAmbiguousSessionRegistrationCannotReplaceAcceptedConnection() {
+        DefaultDeviceOperator device = operator();
+        long now = System.currentTimeMillis();
+        device.online("new-node", "new-session", null, now - 1000, now - 1000).block();
+        long revision = device.getStateSnapshot().block().getRevision();
+        assertFalse(device.online("old-node", "old-session", null, now - 2000, now - 2000).block());
+        assertFalse(device.online("other-node", "ambiguous-session", null, now - 1000, now - 1000).block());
+        DeviceStateSnapshot current = device.getStateSnapshot().block();
+        assertEquals(revision, current.getRevision());
+        assertEquals("new-node", current.getConnectionServerId());
+        assertEquals("new-session", current.getSessionId());
+    }
+
+    @Test
+    public void blockingDecoratorPreservesSnapshotAndConnectionFences() {
+        DefaultDeviceOperator device = operator();
+        BlockingDeviceOperator blocking = new BlockingDeviceOperator(device, java.time.Duration.ofSeconds(2), reactor.util.context.Context.empty());
+        long now = System.currentTimeMillis();
+        blocking.online("node", "session", null, now - 1000, now - 1000).block();
+        assertEquals(device.getStateSnapshot().block().getValueSince(), blocking.getStateSnapshot().block().getValueSince());
+        assertEquals(device.getStateSnapshot().block().getRevision(), blocking.getStateSnapshot().block().getRevision());
+        assertFalse(blocking.offline("node", "session", now - 2000).block());
+        assertEquals(DeviceState.online, blocking.getState().block().byteValue());
+        assertTrue(blocking.offline("node", "session", now - 1000).block());
+    }
+
+    @Test
+    public void lateCheckCannotOverwriteNewConnection() {
+        Sinks.One<Byte> check = Sinks.one();
+        DefaultDeviceOperator device = operator(new TestConfigStorage(), ignored -> check.asMono());
+        AtomicReference<Byte> result = new AtomicReference<>();
+        device.checkState().subscribe(result::set);
+        device.online("new-node", "new-session").block();
+        check.tryEmitValue(DeviceState.offline);
+        assertEquals(Byte.valueOf(DeviceState.online), result.get());
+        assertEquals(DeviceState.online, device.getStateSnapshot().block().getState());
+    }
+
+    @Test
+    public void concurrentWritersKeepPersistentRevisionAndWholeFacts() {
+        DefaultDeviceOperator device = operator();
+        Flux.range(0, 128).flatMap(i -> device.putState(i % 2 == 0 ? DeviceState.online : DeviceState.offline)
+            .subscribeOn(Schedulers.parallel()), 8).blockLast();
+        DeviceStateSnapshot snapshot = device.getStateSnapshot().block();
+        assertEquals(128, snapshot.getRevision());
+        assertNotNull(snapshot.getValueSince());
+        assertTrue(snapshot.getValueSince() <= snapshot.getTimestamp());
+    }
+
+    @Test
+    public void unsupportedStorageKeepsOldActionsWithoutClaimingContinuity() {
+        TestConfigStorage storage = new TestConfigStorage() {
+            @Override
+            public boolean supportsCompareAndSet() {
+                return false;
+            }
+        };
+        DefaultDeviceOperator device = operator(storage, ignored -> Mono.just(DeviceState.online));
+        assertTrue(device.online("node", "session").block());
+        assertEquals(DeviceState.online, device.getStateSnapshot().block().getState());
+        assertNull(device.getStateSnapshot().block().getValueSince());
+        assertTrue(device.offline().block());
+        assertNull(device.getStateSnapshot().block().getValueSince());
+    }
+
+    @Test
+    public void directConfigurationStateWritesUseSameOwner() {
+        DefaultDeviceOperator device = operator();
+        device.setConfig("state", DeviceState.offline).block();
+        Long since = device.getStateSnapshot().block().getValueSince();
+        device.setConfigs(java.util.Collections.singletonMap("state", DeviceState.offline)).block();
+        assertEquals(since, device.getStateSnapshot().block().getValueSince());
+        device.putState(DeviceState.unknown).block();
+        assertNull(device.getStateSnapshot().block().getValueSince());
+    }
+}

@@ -16,6 +16,26 @@ import java.util.Map;
  */
 public interface ConfigStorage {
 
+    /** 是否支持跨共享存储节点的原子条件替换，批量写入不表示此能力。 */
+    default boolean supportsCompareAndSet() {
+        return false;
+    }
+
+    /** expected 为 null 表示键不存在；updates 必须包含比较键的新值。 */
+    default Mono<Boolean> compareAndSet(String key, Object expected, Map<String, Object> updates) {
+        return Mono.error(new UnsupportedOperationException("atomic configuration replacement unavailable"));
+    }
+
+    /** 原子清理配置并保留指定的持久事实，避免注销时重置来源修订。 */
+    default Mono<Boolean> clearExcept(Collection<String> retainedKeys) {
+        return Mono.error(new UnsupportedOperationException("atomic retained configuration cleanup unavailable"));
+    }
+
+    /** 仅在权威事实仍为 expected 时原子清理，失败不得删除新一代连接配置。 */
+    default Mono<Boolean> clearExcept(String key, Object expected, Collection<String> retainedKeys) {
+        return Mono.error(new UnsupportedOperationException("conditional configuration cleanup unavailable"));
+    }
+
     /**
      * 获取单个值,如果值不存在,则返回{@link  Mono#empty()},可通过{@link  Mono#switchIfEmpty(Mono)}来处理值不存在的情况.
      *

@@ -101,6 +101,11 @@ public class BlockingDeviceOperator implements DeviceOperator {
         return target.getState();
     }
 
+    @Override
+    public Mono<DeviceStateSnapshot> getStateSnapshot() {
+        return target.getStateSnapshot();
+    }
+
     public Byte checkStateNow() {
         return await(checkState());
     }
@@ -141,6 +146,16 @@ public class BlockingDeviceOperator implements DeviceOperator {
     @Override
     public Mono<Boolean> online(String serverId, String address, long onlineTime) {
         return target.online(serverId, address, onlineTime);
+    }
+
+    @Override
+    public Mono<Boolean> online(String serverId, String sessionId, String address, long onlineTime) {
+        return target.online(serverId, sessionId, address, onlineTime);
+    }
+
+    @Override
+    public Mono<Boolean> online(String serverId, String sessionId, String address, long onlineTime, long sessionTime) {
+        return target.online(serverId, sessionId, address, onlineTime, sessionTime);
     }
 
     /**
@@ -255,6 +270,16 @@ public class BlockingDeviceOperator implements DeviceOperator {
     @Override
     public Mono<Boolean> offline() {
         return target.offline();
+    }
+
+    @Override
+    public Mono<Boolean> offline(String serverId, String sessionId) {
+        return target.offline(serverId, sessionId);
+    }
+
+    @Override
+    public Mono<Boolean> offline(String serverId, String sessionId, long sessionTime) {
+        return target.offline(serverId, sessionId, sessionTime);
     }
 
     public boolean disconnectNow() {
