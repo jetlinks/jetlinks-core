@@ -39,7 +39,7 @@ public class InMemoryConfigStorage implements ConfigStorage {
         return Mono.fromSupplier(() -> {
             synchronized (storage) {
                 if (!java.util.Objects.equals(storage.get(key), expected)) return false;
-                storage.putAll(updates);
+                updates.forEach((name, value) -> { if (value == null) storage.remove(name); else storage.put(name, value); });
                 return true;
             }
         });

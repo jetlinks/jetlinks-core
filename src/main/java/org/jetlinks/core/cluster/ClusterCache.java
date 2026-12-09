@@ -21,7 +21,7 @@ public interface ClusterCache<K, V> {
         return false;
     }
 
-    /** 原子比较一个键并替换同一缓存的完整更新集合；null expected 表示尚不存在。 */
+    /** 原子比较一个键并替换同一缓存的完整更新集合；null expected 表示尚不存在，null 更新值删除对应键。 */
     default Mono<Boolean> compareAndSet(K key, V expected, Map<? extends K, ? extends V> updates) {
         return Mono.error(new UnsupportedOperationException("atomic cache replacement unavailable"));
     }

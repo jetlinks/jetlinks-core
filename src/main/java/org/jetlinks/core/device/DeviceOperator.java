@@ -81,7 +81,7 @@ public interface DeviceOperator extends Thing {
 
     /** 获取同一版本的当前状态与连续生效起点；旧实现仅提供当前值，起点未知。 */
     default Mono<DeviceStateSnapshot> getStateSnapshot() {
-        return getState().map(state -> new DeviceStateSnapshot(state, null, 0, 0, null, null));
+        return getState().map(state -> new DeviceStateSnapshot(state, null, 0, 0));
     }
 
     /**
@@ -127,20 +127,13 @@ public interface DeviceOperator extends Thing {
      */
     Mono<Boolean> online(String serverId, String address, long onlineTime);
 
-    /** 仅接管预期前任；返回本次连接的权威身份，拒绝时为空。旧实现不声明连续性或接管原子性。 */
-    default Mono<DeviceStateSnapshot> claimSession(String serverId, String sessionId, String address,
-                                                  long onlineTime, long sessionTime, DeviceStateSnapshot expectedSnapshot) {
-        return online(serverId, address, onlineTime)
-            .filter(Boolean.TRUE::equals)
-            .flatMap(accepted -> getStateSnapshot()
-                .defaultIfEmpty(new DeviceStateSnapshot(DeviceState.online, null, 0, 0, null, null))
-                .map(snapshot -> new DeviceStateSnapshot(snapshot.getState(), snapshot.getValueSince(),
-                    snapshot.getTimestamp(), snapshot.getRevision(), serverId, sessionId, sessionTime, 0)));
-    }
-
-    /** 只确认已经取得的连接身份，不能借确认重新接管。 */
-    default Mono<Boolean> confirmSession(DeviceStateSnapshot ownerSnapshot) {
-        return online(ownerSnapshot.getConnectionServerId(), null, -1);
+    /**
+     * 条件更新生命周期状态，成功返回实际新版本；版本冲突返回空，不支持时返回 UnsupportedOperationException。
+     * 同状态保留既有连续起点（包括未知起点）；状态变化时使用 valueSince，null 表示起点未知。
+     * 显式转离线同时更新原 offline 操作的路由和离线时间字段。
+     */
+    default Mono<DeviceStateSnapshot> compareAndSetState(long expectedRevision, byte state, Long valueSince) {
+        return Mono.error(new UnsupportedOperationException("conditional device state updates unavailable"));
     }
 
     /**
@@ -233,11 +226,6 @@ public interface DeviceOperator extends Thing {
      * @see DeviceState#offline
      */
     Mono<Boolean> offline();
-
-    /** 仅关闭本次取得的连接代次。 */
-    default Mono<Boolean> offline(DeviceStateSnapshot ownerSnapshot) {
-        return offline();
-    }
 
     /**
      * 断开设备连接

@@ -107,19 +107,10 @@ public class BlockingDeviceOperator implements DeviceOperator {
     }
 
     @Override
-    public Mono<DeviceStateSnapshot> claimSession(String serverId, String sessionId, String address, long onlineTime, long sessionTime, DeviceStateSnapshot expectedSnapshot) {
-        return target.claimSession(serverId, sessionId, address, onlineTime, sessionTime, expectedSnapshot);
+    public Mono<DeviceStateSnapshot> compareAndSetState(long expectedRevision, byte state, Long valueSince) {
+        return target.compareAndSetState(expectedRevision, state, valueSince);
     }
 
-    @Override
-    public Mono<Boolean> confirmSession(DeviceStateSnapshot ownerSnapshot) {
-        return target.confirmSession(ownerSnapshot);
-    }
-
-    @Override
-    public Mono<Boolean> offline(DeviceStateSnapshot ownerSnapshot) {
-        return target.offline(ownerSnapshot);
-    }
 
     public Byte checkStateNow() {
         return await(checkState());

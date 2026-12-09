@@ -21,7 +21,7 @@ public interface ConfigStorage {
         return false;
     }
 
-    /** expected 为 null 表示键不存在；updates 必须包含比较键的新值。 */
+    /** expected 为 null 表示键不存在；updates 必须包含比较键的新值，null 更新值表示删除对应键。 */
     default Mono<Boolean> compareAndSet(String key, Object expected, Map<String, Object> updates) {
         return Mono.error(new UnsupportedOperationException("atomic configuration replacement unavailable"));
     }
