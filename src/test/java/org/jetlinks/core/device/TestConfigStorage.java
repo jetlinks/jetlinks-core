@@ -20,7 +20,7 @@ public class TestConfigStorage implements ConfigStorage {
     private final ConcurrentMap<String, Object> storage = new ConcurrentHashMap<>();
 
     @Override
-    public boolean supportsAtomicStateLifecycle() {
+    public boolean supportsAtomicUpdates() {
         return true;
     }
 

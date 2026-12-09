@@ -163,16 +163,6 @@ public class BlockingDeviceOperator implements DeviceOperator {
         return target.online(serverId, address, onlineTime);
     }
 
-    @Override
-    public Mono<Boolean> online(String serverId, String sessionId, String address, long onlineTime) {
-        return target.online(serverId, sessionId, address, onlineTime);
-    }
-
-    @Override
-    public Mono<Boolean> online(String serverId, String sessionId, String address, long onlineTime, long sessionTime) {
-        return target.online(serverId, sessionId, address, onlineTime, sessionTime);
-    }
-
     /**
      * 获取设备自身的配置,当配置不存在返回<code>null</code>.
      * <p>
@@ -285,16 +275,6 @@ public class BlockingDeviceOperator implements DeviceOperator {
     @Override
     public Mono<Boolean> offline() {
         return target.offline();
-    }
-
-    @Override
-    public Mono<Boolean> offline(String serverId, String sessionId) {
-        return target.offline(serverId, sessionId);
-    }
-
-    @Override
-    public Mono<Boolean> offline(String serverId, String sessionId, long sessionTime) {
-        return target.offline(serverId, sessionId, sessionTime);
     }
 
     public boolean disconnectNow() {

@@ -16,8 +16,8 @@ import java.util.Map;
  */
 public interface ConfigStorage {
 
-    /** 同时支持原子条件替换和条件保留清理；仅有 CAS 的实现不能声明完整状态生命周期能力。 */
-    default boolean supportsAtomicStateLifecycle() {
+    /** 同时保证 compareAndSet 和带 expected 的 clearExcept 原子性；仅实现 CAS 不得声明此能力。 */
+    default boolean supportsAtomicUpdates() {
         return false;
     }
 
@@ -26,12 +26,7 @@ public interface ConfigStorage {
         return Mono.error(new UnsupportedOperationException("atomic configuration replacement unavailable"));
     }
 
-    /** 原子清理配置并保留指定的持久事实，避免注销时重置来源修订。 */
-    default Mono<Boolean> clearExcept(Collection<String> retainedKeys) {
-        return Mono.error(new UnsupportedOperationException("atomic retained configuration cleanup unavailable"));
-    }
-
-    /** 仅在权威事实仍为 expected 时原子清理，失败不得删除新一代连接配置。 */
+    /** 仅在比较键仍为 expected 时原子清理其他键，并保留指定键集合。 */
     default Mono<Boolean> clearExcept(String key, Object expected, Collection<String> retainedKeys) {
         return Mono.error(new UnsupportedOperationException("conditional configuration cleanup unavailable"));
     }

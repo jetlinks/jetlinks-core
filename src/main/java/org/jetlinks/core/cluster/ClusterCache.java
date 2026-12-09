@@ -17,17 +17,13 @@ import java.util.Map;
 public interface ClusterCache<K, V> {
 
     /** 同时保证 compareAndSet 和带 expected 的 clearExcept 原子性。 */
-    default boolean supportsAtomicStateLifecycle() {
+    default boolean supportsAtomicUpdates() {
         return false;
     }
 
     /** 原子比较一个键并替换同一缓存的完整更新集合；null expected 表示尚不存在。 */
     default Mono<Boolean> compareAndSet(K key, V expected, Map<? extends K, ? extends V> updates) {
         return Mono.error(new UnsupportedOperationException("atomic cache replacement unavailable"));
-    }
-
-    default Mono<Void> clearExcept(Collection<K> retainedKeys) {
-        return Mono.error(new UnsupportedOperationException("atomic retained cache cleanup unavailable"));
     }
 
     default Mono<Boolean> clearExcept(K key, V expected, Collection<K> retainedKeys) {
