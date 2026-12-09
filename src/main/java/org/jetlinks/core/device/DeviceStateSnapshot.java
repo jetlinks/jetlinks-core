@@ -22,6 +22,12 @@ public class DeviceStateSnapshot implements Serializable {
     private String connectionServerId;
     private String sessionId;
     private long sessionTimestamp;
+    private long sessionRevision;
+
+    public DeviceStateSnapshot(byte state, Long valueSince, long timestamp, long revision,
+                               String connectionServerId, String sessionId, long sessionTimestamp) {
+        this(state, valueSince, timestamp, revision, connectionServerId, sessionId, sessionTimestamp, 0);
+    }
 
     public DeviceStateSnapshot(byte state, Long valueSince, long timestamp, long revision,
                                String connectionServerId, String sessionId) {

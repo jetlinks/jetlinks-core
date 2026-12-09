@@ -136,6 +136,23 @@ public interface DeviceOperator extends Thing {
         return online(serverId, sessionId, address, onlineTime);
     }
 
+    /** 仅接管预期前任；返回本次连接的权威身份，拒绝时为空。旧实现不声明连续性或接管原子性。 */
+    default Mono<DeviceStateSnapshot> claimSession(String serverId, String sessionId, String address,
+                                                  long onlineTime, long sessionTime, DeviceStateSnapshot expectedSnapshot) {
+        return online(serverId, sessionId, address, onlineTime, sessionTime)
+            .filter(Boolean.TRUE::equals)
+            .flatMap(accepted -> getStateSnapshot()
+                .defaultIfEmpty(new DeviceStateSnapshot(DeviceState.online, null, 0, 0, null, null))
+                .map(snapshot -> new DeviceStateSnapshot(snapshot.getState(), snapshot.getValueSince(),
+                    snapshot.getTimestamp(), snapshot.getRevision(), serverId, sessionId, sessionTime, 0)));
+    }
+
+    /** 只确认已经取得的连接身份，不能借确认重新接管。 */
+    default Mono<Boolean> confirmSession(DeviceStateSnapshot ownerSnapshot) {
+        return online(ownerSnapshot.getConnectionServerId(), ownerSnapshot.getSessionId(), null, -1,
+            ownerSnapshot.getSessionTimestamp());
+    }
+
     /**
      * 获取设备自身的配置,如果配置不存在则返回{@link Mono#empty()}
      *
@@ -235,6 +252,11 @@ public interface DeviceOperator extends Thing {
     /** 会话 ID 被重新使用时，连接时间仍能区分已经接管的新会话。 */
     default Mono<Boolean> offline(String serverId, String sessionId, long sessionTime) {
         return offline(serverId, sessionId);
+    }
+
+    /** 仅关闭本次取得的连接代次。 */
+    default Mono<Boolean> offline(DeviceStateSnapshot ownerSnapshot) {
+        return offline(ownerSnapshot.getConnectionServerId(), ownerSnapshot.getSessionId(), ownerSnapshot.getSessionTimestamp());
     }
 
     /**

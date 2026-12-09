@@ -16,8 +16,8 @@ import java.util.Map;
  */
 public interface ConfigStorage {
 
-    /** 是否支持跨共享存储节点的原子条件替换，批量写入不表示此能力。 */
-    default boolean supportsCompareAndSet() {
+    /** 同时支持原子条件替换和条件保留清理；仅有 CAS 的实现不能声明完整状态生命周期能力。 */
+    default boolean supportsAtomicStateLifecycle() {
         return false;
     }
 

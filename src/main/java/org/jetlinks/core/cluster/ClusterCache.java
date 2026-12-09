@@ -16,7 +16,8 @@ import java.util.Map;
  */
 public interface ClusterCache<K, V> {
 
-    default boolean supportsCompareAndSet() {
+    /** 同时保证 compareAndSet 和带 expected 的 clearExcept 原子性。 */
+    default boolean supportsAtomicStateLifecycle() {
         return false;
     }
 

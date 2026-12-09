@@ -254,7 +254,7 @@ public class DefaultDeviceOperator implements DeviceOperator, StorageConfigurabl
 
     @Override
     public Mono<DeviceStateSnapshot> getStateSnapshot() {
-        return storageMono.flatMap(storage -> storage.supportsCompareAndSet()
+        return storageMono.flatMap(storage -> storage.supportsAtomicStateLifecycle()
             ? readState(storage) : legacyState(storage));
     }
 
@@ -271,7 +271,7 @@ public class DefaultDeviceOperator implements DeviceOperator, StorageConfigurabl
 
     private Mono<DeviceStateSnapshot> updateState(byte state, Map<String, Object> changes, long newPeriod,
                                                   Long expectedRevision, String expectedServer, String expectedSession, long expectedSessionTime) {
-        return storageMono.flatMap(storage -> storage.supportsCompareAndSet()
+        return storageMono.flatMap(storage -> storage.supportsAtomicStateLifecycle()
             ? updateState(storage, state, changes, newPeriod, expectedRevision, expectedServer, expectedSession, expectedSessionTime)
             : legacyState(storage).flatMap(previous -> {
                 if (!matches(previous, expectedRevision, expectedServer, expectedSession, -1)) return Mono.just(previous);
@@ -292,9 +292,64 @@ public class DefaultDeviceOperator implements DeviceOperator, StorageConfigurabl
 
     private Mono<DeviceStateSnapshot> updateState(ConfigStorage storage, byte state, Map<String, Object> changes,
                                                   long newPeriod, Long expectedRevision, String expectedServer, String expectedSession, long expectedSessionTime) {
+        return updateState(storage, state, changes, newPeriod, expectedRevision, expectedServer, expectedSession,
+            expectedSessionTime, null, false);
+    }
+
+    private static boolean sameOwner(DeviceStateSnapshot actual, DeviceStateSnapshot expected) {
+        return actual.getSessionRevision() == expected.getSessionRevision()
+            && Objects.equals(actual.getConnectionServerId(), expected.getConnectionServerId())
+            && Objects.equals(actual.getSessionId(), expected.getSessionId())
+            && actual.getSessionTimestamp() == expected.getSessionTimestamp();
+    }
+
+    private static boolean canClaim(DeviceStateSnapshot actual, DeviceStateSnapshot expected) {
+        if (actual.getSessionRevision() != expected.getSessionRevision()) return false;
+        if (actual.getState() == DeviceState.noActive)
+            return expected.getState() == DeviceState.noActive && actual.getRevision() == expected.getRevision();
+        // 同一前任的普通确认或真实离线不产生新的连接所有者。
+        return sameOwner(actual, expected) || actual.getState() == DeviceState.offline;
+    }
+
+    @Override
+    public Mono<DeviceStateSnapshot> claimSession(String server, String session, String address,
+                                                  long onlineTime, long sessionTime, DeviceStateSnapshot expected) {
+        return storageMono.flatMap(storage -> {
+            if (!storage.supportsAtomicStateLifecycle())
+                return DeviceOperator.super.claimSession(server, session, address, onlineTime, sessionTime, expected);
+            Map<String, Object> changes = new HashMap<>();
+            changes.put(connectionServerId.getKey(), server);
+            changes.put(sessionId.getKey(), session);
+            changes.put("stateSessionTime", sessionTime);
+            if (address != null) changes.put("address", address);
+            return updateState(storage, DeviceState.online, changes, onlineTime, null, null, null, -1, expected, true);
+        });
+    }
+
+    @Override
+    public Mono<Boolean> confirmSession(DeviceStateSnapshot owner) {
+        return storageMono.flatMap(storage -> storage.supportsAtomicStateLifecycle()
+            ? updateState(storage, DeviceState.online, Collections.emptyMap(), -1, null, null, null, -1, owner, false)
+                .map(accepted -> true).defaultIfEmpty(false)
+            : DeviceOperator.super.confirmSession(owner));
+    }
+
+    @Override
+    public Mono<Boolean> offline(DeviceStateSnapshot owner) {
+        return storageMono.flatMap(storage -> storage.supportsAtomicStateLifecycle()
+            ? updateState(storage, DeviceState.offline, Collections.emptyMap(), -1, null, null, null, -1, owner, false)
+                .map(accepted -> true).defaultIfEmpty(false)
+            : DeviceOperator.super.offline(owner));
+    }
+
+    private Mono<DeviceStateSnapshot> updateState(ConfigStorage storage, byte state, Map<String, Object> changes,
+                                                  long newPeriod, Long expectedRevision, String expectedServer, String expectedSession,
+                                                  long expectedSessionTime, DeviceStateSnapshot owner, boolean claim) {
         return Mono.defer(() -> storage.getConfig(STATE_SNAPSHOT).map(Value::asString).defaultIfEmpty("")
             .flatMap(raw -> (raw.isEmpty() ? legacyState(storage)
                 : Mono.just(JSONObject.parseObject(raw, DeviceStateSnapshot.class))).flatMap(previous -> {
+                if (owner != null && !(claim ? canClaim(previous, owner)
+                    : owner.getSessionRevision() > 0 && sameOwner(previous, owner))) return Mono.empty();
                 if (!matches(previous, expectedRevision, expectedServer, expectedSession, expectedSessionTime)) return Mono.just(previous);
                 long now = System.currentTimeMillis();
                 String server = changes.containsKey(connectionServerId.getKey())
@@ -305,22 +360,19 @@ public class DefaultDeviceOperator implements DeviceOperator, StorageConfigurabl
                     ? ((Number) changes.get("stateSessionTime")).longValue() : previous.getSessionTimestamp();
                 boolean sameSession = Objects.equals(server, previous.getConnectionServerId())
                     && Objects.equals(session, previous.getSessionId());
-                if (state == DeviceState.online && changes.containsKey("stateSessionTime")
-                    && (sessionTime < previous.getSessionTimestamp()
-                        || sessionTime == previous.getSessionTimestamp() && sessionTime > 0 && !sameSession)) {
-                    return Mono.just(previous);
-                }
                 boolean changed = state != previous.getState();
-                boolean newSession = changes.containsKey("stateSessionTime") && sessionTime > previous.getSessionTimestamp();
+                boolean newSession = claim || state == DeviceState.online && (!sameSession
+                    || changes.containsKey("stateSessionTime") && sessionTime != previous.getSessionTimestamp());
                 Long since = changed ? Long.valueOf(now) : previous.getValueSince();
                 boolean knownPeriod = newPeriod > 0 && newPeriod <= now && (changed || newSession);
                 if (knownPeriod) since = newPeriod;
                 if (state == DeviceState.unknown || state == DeviceState.timeout) since = null;
                 DeviceStateSnapshot next = new DeviceStateSnapshot(state, since, now,
-                    Math.addExact(previous.getRevision(), 1), server, session, sessionTime);
+                    Math.addExact(previous.getRevision(), 1), server, session, sessionTime, previous.getSessionRevision());
+                if (newSession || state == DeviceState.noActive) next.setSessionRevision(next.getRevision());
                 Map<String, Object> updates = new HashMap<>(changes);
                 updates.put("state", state);
-                if (state != DeviceState.online) {
+                if (state == DeviceState.offline || state == DeviceState.noActive) {
                     next.setConnectionServerId("");
                     next.setSessionId("");
                     updates.put(connectionServerId.getKey(), "");
@@ -333,7 +385,8 @@ public class DefaultDeviceOperator implements DeviceOperator, StorageConfigurabl
                 }
                 return storage.compareAndSet(STATE_SNAPSHOT, raw.isEmpty() ? null : raw, updates)
                     .flatMap(accepted -> accepted ? Mono.just(next)
-                        : updateState(storage, state, changes, newPeriod, expectedRevision, expectedServer, expectedSession, expectedSessionTime));
+                        : updateState(storage, state, changes, newPeriod, expectedRevision, expectedServer, expectedSession,
+                            expectedSessionTime, owner, claim));
             })));
     }
 
@@ -553,8 +606,7 @@ public class DefaultDeviceOperator implements DeviceOperator, StorageConfigurabl
         return updateState(DeviceState.online, configs, onlineTime, null, null, null, -1)
             .map(snapshot -> snapshot.getState() == DeviceState.online
                 && Objects.equals(serverId, snapshot.getConnectionServerId())
-                && (session == null || Objects.equals(session, snapshot.getSessionId()))
-                && (sessionTime <= 0 || sessionTime == snapshot.getSessionTimestamp()))
+                && (session == null || Objects.equals(session, snapshot.getSessionId())))
             .doOnError(err -> log.error("online device error", err));
     }
 

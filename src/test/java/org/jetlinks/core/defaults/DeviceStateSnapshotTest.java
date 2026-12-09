@@ -77,17 +77,15 @@ public class DeviceStateSnapshotTest {
     }
 
     @Test
-    public void lateOrAmbiguousSessionRegistrationCannotReplaceAcceptedConnection() {
+    public void legacyOnlineDoesNotInventPhysicalClockOrdering() {
         DefaultDeviceOperator device = operator();
         long now = System.currentTimeMillis();
         device.online("new-node", "new-session", null, now - 1000, now - 1000).block();
-        long revision = device.getStateSnapshot().block().getRevision();
-        assertFalse(device.online("old-node", "old-session", null, now - 2000, now - 2000).block());
-        assertFalse(device.online("other-node", "ambiguous-session", null, now - 1000, now - 1000).block());
+        assertTrue(device.online("old-node", "old-session", null, now - 2000, now - 2000).block());
+        assertTrue(device.online("other-node", "ambiguous-session", null, now - 1000, now - 1000).block());
         DeviceStateSnapshot current = device.getStateSnapshot().block();
-        assertEquals(revision, current.getRevision());
-        assertEquals("new-node", current.getConnectionServerId());
-        assertEquals("new-session", current.getSessionId());
+        assertEquals("other-node", current.getConnectionServerId());
+        assertEquals("ambiguous-session", current.getSessionId());
     }
 
     @Test
@@ -130,7 +128,7 @@ public class DeviceStateSnapshotTest {
     public void unsupportedStorageKeepsOldActionsWithoutClaimingContinuity() {
         TestConfigStorage storage = new TestConfigStorage() {
             @Override
-            public boolean supportsCompareAndSet() {
+            public boolean supportsAtomicStateLifecycle() {
                 return false;
             }
         };
@@ -151,5 +149,76 @@ public class DeviceStateSnapshotTest {
         assertEquals(since, device.getStateSnapshot().block().getValueSince());
         device.putState(DeviceState.unknown).block();
         assertNull(device.getStateSnapshot().block().getValueSince());
+    }
+
+    @Test
+    public void nonDisconnectStatesKeepTheConnectionRoute() {
+        DefaultDeviceOperator device = operator();
+        DeviceStateSnapshot owner = device.claimSession("node", "session", null, -1, 1,
+            device.getStateSnapshot().block()).block();
+        for (byte state : new byte[]{DeviceState.timeout, DeviceState.unknown, 37}) {
+            device.putState(state).block();
+            assertEquals("node", device.getConnectionServerId().block());
+            assertEquals("session", device.getSessionId().block());
+            assertEquals(owner.getSessionRevision(), device.getStateSnapshot().block().getSessionRevision());
+        }
+        assertTrue(device.offline(owner).block());
+        assertEquals("", device.getConnectionServerId().block());
+    }
+
+    @Test
+    public void ownershipRevisionAcceptsSameMillisecondAndReusedIdentityWithoutAdmittingOldOperations() {
+        DefaultDeviceOperator device = operator();
+        assertFalse(device.confirmSession(device.getStateSnapshot().block()).block());
+        assertFalse(device.offline(device.getStateSnapshot().block()).block());
+        long time = System.currentTimeMillis() - 1000;
+        DeviceStateSnapshot first = device.claimSession("node", "same-id", null, time, time,
+            device.getStateSnapshot().block()).block();
+        assertTrue(device.confirmSession(first).block());
+        assertEquals(first.getValueSince(), device.getStateSnapshot().block().getValueSince());
+        DeviceStateSnapshot second = device.claimSession("node", "same-id", null, time, time, first).block();
+        assertNotNull(second);
+        assertTrue(second.getSessionRevision() > first.getSessionRevision());
+        assertFalse(device.confirmSession(first).block());
+        assertFalse(device.offline(first).block());
+        assertNull(device.claimSession("late", "old", null, time, time, first).block());
+        assertTrue(device.confirmSession(second).block());
+        assertEquals(second.getSessionRevision(), device.getStateSnapshot().block().getSessionRevision());
+    }
+
+    @Test
+    public void predecessorOfflineAllowsTakeoverButDisableAndRebuildInvalidateTheCapturedOwner() {
+        DefaultDeviceOperator device = operator();
+        DeviceStateSnapshot first = device.claimSession("node", "one", null, -1, 100,
+            device.getStateSnapshot().block()).block();
+        assertTrue(device.offline(first).block());
+        DeviceStateSnapshot second = device.claimSession("node", "two", null, -1, 99, first).block();
+        assertNotNull(second);
+        device.putState(DeviceState.noActive).block();
+        device.putState(DeviceState.offline).block();
+        assertNull(device.claimSession("node", "late", null, -1, 200, second).block());
+        assertFalse(device.confirmSession(second).block());
+        assertFalse(device.offline(second).block());
+    }
+
+    @Test
+    public void casOnlyProviderRemainsLegacyWithoutAnUnsupportedCleanupDependency() {
+        TestConfigStorage storage = new TestConfigStorage() {
+            @Override public boolean supportsAtomicStateLifecycle() { return false; }
+            @Override public Mono<Boolean> compareAndSet(String key, Object expected, java.util.Map<String, Object> updates) {
+                return Mono.error(new AssertionError("CAS-only provider must not enable complete snapshots"));
+            }
+        };
+        DefaultDeviceOperator device = operator(storage, ignored -> Mono.just(DeviceState.online));
+        DeviceStateSnapshot owner = device.claimSession("node", "session", null, -1, 42,
+            device.getStateSnapshot().block()).block();
+        assertNotNull(owner);
+        assertEquals("node", owner.getConnectionServerId());
+        assertEquals("session", owner.getSessionId());
+        assertEquals(0, owner.getSessionRevision());
+        assertNull(owner.getValueSince());
+        assertTrue(device.confirmSession(owner).block());
+        assertTrue(device.offline(owner).block());
+        assertNull(storage.getConfig(DefaultDeviceOperator.STATE_SNAPSHOT).block());
     }
 }
