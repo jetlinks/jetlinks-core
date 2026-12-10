@@ -1,6 +1,7 @@
 package org.jetlinks.core.things;
 
 import lombok.*;
+import io.swagger.v3.oas.annotations.media.Schema;
 import org.hswebframework.web.utils.DigestUtils;
 
 import java.io.Externalizable;
@@ -17,9 +18,11 @@ import java.nio.charset.StandardCharsets;
 public class ThingId implements Externalizable {
 
     @NonNull
+    @Schema(description = "原对象类型，与 id 共同定位对象", required = true)
     private String type;
 
     @NonNull
+    @Schema(description = "原类型内的对象 ID", required = true)
     private String id;
 
     public String toUniqueId() {
