@@ -32,6 +32,7 @@ import org.jetlinks.core.things.ThingRpcSupport;
 import org.jetlinks.core.things.ThingRpcSupportChain;
 import org.jetlinks.core.utils.IdUtils;
 import org.jetlinks.core.utils.Reactors;
+import org.jetlinks.core.utils.json.ObjectMappers;
 import org.springframework.util.StringUtils;
 import reactor.core.publisher.Mono;
 
@@ -257,7 +258,7 @@ public class DefaultDeviceOperator implements DeviceOperator, StorageConfigurabl
     public Mono<DeviceStateSnapshot> getStateSnapshot() {
         return storageMono.flatMap(storage -> storage.supportsAtomicUpdates()
             ? storage.getConfig(STATE_SNAPSHOT)
-                .map(value -> JSONObject.parseObject(value.asString(), DeviceStateSnapshot.class))
+                .map(value -> ObjectMappers.parseJson(value.asString(), DeviceStateSnapshot.class))
                 .switchIfEmpty(Mono.defer(() -> legacyState(storage)))
             : legacyState(storage));
     }
@@ -288,7 +289,7 @@ public class DefaultDeviceOperator implements DeviceOperator, StorageConfigurabl
                                                   Long expectedRevision, Long explicitSince, Long periodHint) {
         return Mono.defer(() -> storage.getConfig(STATE_SNAPSHOT).map(Value::asString).defaultIfEmpty("")
             .flatMap(raw -> (raw.isEmpty() ? legacyState(storage)
-                : Mono.just(JSONObject.parseObject(raw, DeviceStateSnapshot.class))).flatMap(previous -> {
+                : Mono.just(ObjectMappers.parseJson(raw, DeviceStateSnapshot.class))).flatMap(previous -> {
                 if (expectedRevision != null && previous.getRevision() != expectedRevision) return Mono.empty();
                 Object value = changes.get("state");
                 byte state = value == null ? DeviceState.unknown : Value.simple(value).as(Byte.class);
@@ -299,7 +300,7 @@ public class DefaultDeviceOperator implements DeviceOperator, StorageConfigurabl
                 if (state == DeviceState.unknown || state == DeviceState.timeout) since = null;
                 DeviceStateSnapshot next = new DeviceStateSnapshot(state, since, now, Math.addExact(previous.getRevision(), 1));
                 Map<String, Object> updates = new HashMap<>(changes);
-                updates.put(STATE_SNAPSHOT, JSONObject.toJSONString(next));
+                updates.put(STATE_SNAPSHOT, ObjectMappers.toJsonString(next));
                 return storage.compareAndSet(STATE_SNAPSHOT, raw.isEmpty() ? null : raw, updates)
                     .flatMap(accepted -> accepted ? Mono.just(next)
                         : expectedRevision == null ? writeState(storage, changes, null, null, periodHint) : Mono.empty());
@@ -699,10 +700,10 @@ public class DefaultDeviceOperator implements DeviceOperator, StorageConfigurabl
                 .defaultIfEmpty(java.util.Optional.empty()).flatMap(old -> {
                     DeviceStateSnapshot previous = raw.isEmpty()
                         ? new DeviceStateSnapshot(old.map(value -> value.as(Byte.class)).orElse(DeviceState.unknown), null, 0, 0)
-                        : JSONObject.parseObject(raw, DeviceStateSnapshot.class);
+                        : ObjectMappers.parseJson(raw, DeviceStateSnapshot.class);
                     Map<String, Object> changes = new HashMap<>();
                     changes.put("state", null);
-                    changes.put(STATE_SNAPSHOT, JSONObject.toJSONString(new DeviceStateSnapshot(DeviceState.unknown,
+                    changes.put(STATE_SNAPSHOT, ObjectMappers.toJsonString(new DeviceStateSnapshot(DeviceState.unknown,
                         null, System.currentTimeMillis(), Math.addExact(previous.getRevision(), 1))));
                     return storage.compareAndSet(STATE_SNAPSHOT, raw.isEmpty() ? null : raw, changes)
                         .flatMap(ok -> ok ? Mono.justOrEmpty(old) : removeState(storage));

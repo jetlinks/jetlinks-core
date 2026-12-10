@@ -125,6 +125,23 @@ public class DeviceStateSnapshotTest {
         assertEquals(31,d.getStateSnapshot().block().getRevision());
         assertFalse(s.getConfig(DefaultDeviceOperator.STATE_SNAPSHOT).block().asString().contains("session"));
     }
+    @Test public void oldJsonWithoutSinceCanBeUpdatedAndRemovedWithoutLosingLongRevision() {
+        TestConfigStorage storage = new TestConfigStorage();
+        storage.setConfig("state", DeviceState.offline).block();
+        String original = "{\"revision\":9007199254740993,\"state\":-1,\"timestamp\":20}";
+        storage.setConfig(DefaultDeviceOperator.STATE_SNAPSHOT, original).block();
+        DefaultDeviceOperator device = operator(storage);
+        DeviceStateSnapshot before = device.getStateSnapshot().block();
+        assertEquals(9007199254740993L, before.getRevision());
+        assertNull(before.getValueSince());
+        assertEquals(original, storage.getConfig(DefaultDeviceOperator.STATE_SNAPSHOT).block().asString());
+        DeviceStateSnapshot updated = device.compareAndSetState(before.getRevision(), DeviceState.offline, null).block();
+        assertEquals(9007199254740994L, updated.getRevision());
+        assertNull(updated.getValueSince());
+        assertEquals(Byte.valueOf(DeviceState.offline), device.getAndRemoveConfig("state").block().as(Byte.class));
+        assertEquals(DeviceState.unknown, device.getStateSnapshot().block().getState());
+        assertEquals(9007199254740995L, device.getStateSnapshot().block().getRevision());
+    }
     @Test public void routeAndStateReadsUseOnlyScalarKeys() {
         List<String> reads=new ArrayList<>();TestConfigStorage s=new TestConfigStorage(){
             @Override public Mono<Value> getConfig(String key){reads.add(key);return super.getConfig(key);}
