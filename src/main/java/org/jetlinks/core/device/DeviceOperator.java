@@ -79,6 +79,11 @@ public interface DeviceOperator extends Thing {
      */
     Mono<Byte> getState();
 
+    /** 获取同一版本的当前状态与连续生效起点；旧实现仅提供当前值，起点未知。 */
+    default Mono<DeviceStateSnapshot> getStateSnapshot() {
+        return getState().map(state -> new DeviceStateSnapshot(state, null, 0, 0));
+    }
+
     /**
      * 检查设备的真实状态,此操作将检查设备真实的状态.
      * 如果设备协议中指定了{@link ProtocolSupport#getStateChecker()},则将调用指定的状态检查器进行检查.
@@ -121,6 +126,15 @@ public interface DeviceOperator extends Thing {
      * @param onlineTime 上线时间 {@link DeviceSession#connectTime()} 大于0有效
      */
     Mono<Boolean> online(String serverId, String address, long onlineTime);
+
+    /**
+     * 条件更新生命周期状态，成功返回实际新版本；版本冲突返回空，不支持时返回 UnsupportedOperationException。
+     * 同状态保留既有连续起点（包括未知起点）；状态变化时使用 valueSince，null 表示起点未知。
+     * 显式转离线同时更新原 offline 操作的路由和离线时间字段。
+     */
+    default Mono<DeviceStateSnapshot> compareAndSetState(long expectedRevision, byte state, Long valueSince) {
+        return Mono.error(new UnsupportedOperationException("conditional device state updates unavailable"));
+    }
 
     /**
      * 获取设备自身的配置,如果配置不存在则返回{@link Mono#empty()}

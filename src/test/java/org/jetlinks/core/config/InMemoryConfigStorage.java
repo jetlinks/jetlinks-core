@@ -19,6 +19,33 @@ public class InMemoryConfigStorage implements ConfigStorage {
     private final ConcurrentMap<String, Object> storage = new ConcurrentHashMap<>();
 
     @Override
+    public boolean supportsAtomicUpdates() {
+        return true;
+    }
+
+    @Override
+    public Mono<Boolean> clearExcept(String key, Object expected, Collection<String> retainedKeys) {
+        return Mono.fromSupplier(() -> {
+            synchronized (storage) {
+                if (!java.util.Objects.equals(storage.get(key), expected)) return false;
+                storage.keySet().removeIf(name -> !retainedKeys.contains(name));
+                return true;
+            }
+        });
+    }
+
+    @Override
+    public Mono<Boolean> compareAndSet(String key, Object expected, Map<String, Object> updates) {
+        return Mono.fromSupplier(() -> {
+            synchronized (storage) {
+                if (!java.util.Objects.equals(storage.get(key), expected)) return false;
+                updates.forEach((name, value) -> { if (value == null) storage.remove(name); else storage.put(name, value); });
+                return true;
+            }
+        });
+    }
+
+    @Override
     public Mono<Value> getConfig(String key) {
         return Mono.justOrEmpty(Optional.of(key).map(storage::get))
                    .map(Value::simple)

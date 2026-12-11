@@ -1,7 +1,6 @@
 package org.jetlinks.core.defaults;
 
 import com.alibaba.fastjson.JSONObject;
-import com.google.common.collect.Maps;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
@@ -33,6 +32,7 @@ import org.jetlinks.core.things.ThingRpcSupport;
 import org.jetlinks.core.things.ThingRpcSupportChain;
 import org.jetlinks.core.utils.IdUtils;
 import org.jetlinks.core.utils.Reactors;
+import org.jetlinks.core.utils.json.ObjectMappers;
 import org.springframework.util.StringUtils;
 import reactor.core.publisher.Mono;
 
@@ -48,6 +48,7 @@ public class DefaultDeviceOperator implements DeviceOperator, StorageConfigurabl
     private static final ConfigKey<Byte> stateKey = ConfigKey.of("state", "状态", Byte.class);
     private static final ConfigKey<Long> onlineTimeKey = ConfigKey.of("onlineTime", "上线时间", Long.class);
     private static final ConfigKey<Long> offlineTimeKey = ConfigKey.of("offlineTime", "离线时间", Long.class);
+    public static final String STATE_SNAPSHOT = "deviceStateSnapshot";
 
     static final List<String> productIdAndVersionKey = Arrays.asList(productId.getKey(), productVersion.getKey());
 
@@ -251,6 +252,59 @@ public class DefaultDeviceOperator implements DeviceOperator, StorageConfigurabl
     @Override
     public Mono<Boolean> putState(byte state) {
         return setConfig("state", state);
+    }
+
+    @Override
+    public Mono<DeviceStateSnapshot> getStateSnapshot() {
+        return storageMono.flatMap(storage -> storage.supportsAtomicUpdates()
+            ? storage.getConfig(STATE_SNAPSHOT)
+                .map(value -> ObjectMappers.parseJson(value.asString(), DeviceStateSnapshot.class))
+                .switchIfEmpty(Mono.defer(() -> legacyState(storage)))
+            : legacyState(storage));
+    }
+
+    private Mono<DeviceStateSnapshot> legacyState(ConfigStorage storage) {
+        return storage.getConfig("state").map(value -> value.as(Byte.class))
+            .defaultIfEmpty(DeviceState.unknown)
+            .map(state -> new DeviceStateSnapshot(state, null, 0, 0));
+    }
+
+    @Override
+    public Mono<DeviceStateSnapshot> compareAndSetState(long expectedRevision, byte state, Long valueSince) {
+        return storageMono.flatMap(storage -> {
+            if (!storage.supportsAtomicUpdates())
+                return Mono.error(new UnsupportedOperationException("conditional device state updates unavailable"));
+            Map<String, Object> updates = new HashMap<>();
+            updates.put("state", state);
+            if (state == DeviceState.offline) {
+                updates.put(connectionServerId.getKey(), "");
+                updates.put(sessionId.getKey(), "");
+                updates.put("offlineTime", System.currentTimeMillis());
+            }
+            return writeState(storage, updates, expectedRevision, valueSince, null);
+        });
+    }
+
+    private Mono<DeviceStateSnapshot> writeState(ConfigStorage storage, Map<String, Object> changes,
+                                                  Long expectedRevision, Long explicitSince, Long periodHint) {
+        return Mono.defer(() -> storage.getConfig(STATE_SNAPSHOT).map(Value::asString).defaultIfEmpty("")
+            .flatMap(raw -> (raw.isEmpty() ? legacyState(storage)
+                : Mono.just(ObjectMappers.parseJson(raw, DeviceStateSnapshot.class))).flatMap(previous -> {
+                if (expectedRevision != null && previous.getRevision() != expectedRevision) return Mono.empty();
+                Object value = changes.get("state");
+                byte state = value == null ? DeviceState.unknown : Value.simple(value).as(Byte.class);
+                long now = System.currentTimeMillis();
+                Long since = state == previous.getState() ? previous.getValueSince()
+                    : expectedRevision == null ? Long.valueOf(now) : explicitSince;
+                if (periodHint != null && periodHint > 0 && periodHint <= now) since = periodHint;
+                if (state == DeviceState.unknown || state == DeviceState.timeout) since = null;
+                DeviceStateSnapshot next = new DeviceStateSnapshot(state, since, now, Math.addExact(previous.getRevision(), 1));
+                Map<String, Object> updates = new HashMap<>(changes);
+                updates.put(STATE_SNAPSHOT, ObjectMappers.toJsonString(next));
+                return storage.compareAndSet(STATE_SNAPSHOT, raw.isEmpty() ? null : raw, updates)
+                    .flatMap(accepted -> accepted ? Mono.just(next)
+                        : expectedRevision == null ? writeState(storage, changes, null, null, periodHint) : Mono.empty());
+            })));
     }
 
     private final static List<String> stateCacheKeys = Arrays
@@ -477,7 +531,7 @@ public class DefaultDeviceOperator implements DeviceOperator, StorageConfigurabl
     @Override
     public Mono<Boolean> online(String serverId, String address, long onlineTime) {
 
-        Map<String, Object> configs = Maps.newHashMapWithExpectedSize(4);
+        Map<String, Object> configs = new HashMap<>(4);
         configs.put(connectionServerId.getKey(), serverId);
         configs.put(stateKey.getKey(), DeviceState.online);
 
@@ -488,10 +542,13 @@ public class DefaultDeviceOperator implements DeviceOperator, StorageConfigurabl
             configs.put("onlineTime", onlineTime);
         }
 
-        return this
-            .setConfigs(configs)
+        return storageMono.flatMap(storage -> storage.supportsAtomicUpdates()
+            ? writeState(storage, configs, null, null, onlineTime > 0 ? onlineTime : null).hasElement()
+            : storage.setConfigs(configs))
             .doOnError(err -> log.error("online device error", err));
     }
+
+
 
     @Override
     public Mono<Value> getSelfConfig(String key) {
@@ -587,8 +644,7 @@ public class DefaultDeviceOperator implements DeviceOperator, StorageConfigurabl
             long metadataTime = System.currentTimeMillis();
             configs.put(lastMetadataTimeKey.getKey(), metadataTime);
 
-            return StorageConfigurable.super
-                .setConfigs(configs)
+            return saveConfigs(configs)
                 .doOnNext(suc -> {
                     metadataState = new MetadataState(metadataTime, null);
                 })
@@ -597,7 +653,61 @@ public class DefaultDeviceOperator implements DeviceOperator, StorageConfigurabl
                 )
                 .thenReturn(true);
         }
-        return StorageConfigurable.super.setConfigs(configs);
+        return saveConfigs(configs);
+    }
+
+    private Mono<Boolean> saveConfigs(Map<String, Object> configs) {
+        return storageMono.flatMap(storage -> configs.containsKey("state") && storage.supportsAtomicUpdates()
+            ? writeState(storage, configs, null, null, null).hasElement() : storage.setConfigs(configs));
+    }
+
+    @Override
+    public Mono<Boolean> setConfig(String key, Object value) {
+        if (!"state".equals(key)) return StorageConfigurable.super.setConfig(key, value);
+        return storageMono.flatMap(storage -> storage.supportsAtomicUpdates()
+            ? writeState(storage, Collections.singletonMap(key, value), null, null, null).hasElement()
+            : storage.setConfig(key, value));
+    }
+
+    @Override
+    public Mono<Boolean> removeConfig(String key) {
+        return removeConfigs(Collections.singleton(key));
+    }
+
+    @Override
+    public Mono<Boolean> removeConfigs(Collection<String> keys) {
+        if (!keys.contains("state")) return StorageConfigurable.super.removeConfigs(keys);
+        return storageMono.flatMap(storage -> {
+            if (!storage.supportsAtomicUpdates()) return storage.remove(keys);
+            Map<String, Object> changes = new HashMap<>();
+            keys.forEach(key -> changes.put(key, null));
+            return writeState(storage, changes, null, null, null).hasElement();
+        });
+    }
+
+    @Override
+    public Mono<Value> getAndRemoveConfig(String key) {
+        if (!"state".equals(key)) return StorageConfigurable.super.getAndRemoveConfig(key);
+        return storageMono.flatMap(storage -> {
+            if (!storage.supportsAtomicUpdates()) return storage.getAndRemove(key);
+            return removeState(storage);
+        });
+    }
+
+    private Mono<Value> removeState(ConfigStorage storage) {
+        return Mono.defer(() -> storage.getConfig(STATE_SNAPSHOT).map(Value::asString).defaultIfEmpty("")
+            .flatMap(raw -> storage.getConfig("state").map(java.util.Optional::of)
+                .defaultIfEmpty(java.util.Optional.empty()).flatMap(old -> {
+                    DeviceStateSnapshot previous = raw.isEmpty()
+                        ? new DeviceStateSnapshot(old.map(value -> value.as(Byte.class)).orElse(DeviceState.unknown), null, 0, 0)
+                        : ObjectMappers.parseJson(raw, DeviceStateSnapshot.class);
+                    Map<String, Object> changes = new HashMap<>();
+                    changes.put("state", null);
+                    changes.put(STATE_SNAPSHOT, ObjectMappers.toJsonString(new DeviceStateSnapshot(DeviceState.unknown,
+                        null, System.currentTimeMillis(), Math.addExact(previous.getRevision(), 1))));
+                    return storage.compareAndSet(STATE_SNAPSHOT, raw.isEmpty() ? null : raw, changes)
+                        .flatMap(ok -> ok ? Mono.justOrEmpty(old) : removeState(storage));
+                })));
     }
 
     private static Mono<Byte> checkState0(DefaultDeviceOperator operator) {

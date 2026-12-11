@@ -101,6 +101,17 @@ public class BlockingDeviceOperator implements DeviceOperator {
         return target.getState();
     }
 
+    @Override
+    public Mono<DeviceStateSnapshot> getStateSnapshot() {
+        return target.getStateSnapshot();
+    }
+
+    @Override
+    public Mono<DeviceStateSnapshot> compareAndSetState(long expectedRevision, byte state, Long valueSince) {
+        return target.compareAndSetState(expectedRevision, state, valueSince);
+    }
+
+
     public Byte checkStateNow() {
         return await(checkState());
     }

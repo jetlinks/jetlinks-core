@@ -16,6 +16,21 @@ import java.util.Map;
  */
 public interface ConfigStorage {
 
+    /** 同时保证 compareAndSet 和带 expected 的 clearExcept 原子性；仅实现 CAS 不得声明此能力。 */
+    default boolean supportsAtomicUpdates() {
+        return false;
+    }
+
+    /** expected 为 null 表示键不存在；updates 必须包含比较键的新值，null 更新值表示删除对应键。 */
+    default Mono<Boolean> compareAndSet(String key, Object expected, Map<String, Object> updates) {
+        return Mono.error(new UnsupportedOperationException("atomic configuration replacement unavailable"));
+    }
+
+    /** 仅在比较键仍为 expected 时原子清理其他键，并保留指定键集合。 */
+    default Mono<Boolean> clearExcept(String key, Object expected, Collection<String> retainedKeys) {
+        return Mono.error(new UnsupportedOperationException("conditional configuration cleanup unavailable"));
+    }
+
     /**
      * 获取单个值,如果值不存在,则返回{@link  Mono#empty()},可通过{@link  Mono#switchIfEmpty(Mono)}来处理值不存在的情况.
      *
