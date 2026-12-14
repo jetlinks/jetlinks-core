@@ -41,6 +41,20 @@ public class ApplicabilityTest {
     interface Required { }
 
     @Test
+    public void singleAndMultipleTypesUseTheSameWireValueAndLimits() {
+        String id = "x".repeat(Applicability.MAX_TYPE_LENGTH);
+        var value = Applicability.businessTypeValue(id, "category");
+        assertEquals(Map.of("businessTypeId", id, "classificationScheme", "category"), value);
+        assertEquals(value, Applicability.businessTypes(List.of(id), "category", AppliesToBusinessType.Match.ALL)
+            .get(0).get("value"));
+        assertEquals(Map.of("businessTypeId", id), Applicability.businessTypeValue(id, null));
+        assertThrows(IllegalArgumentException.class, () -> Applicability.businessTypeValue(id + "x", null));
+        assertThrows(IllegalArgumentException.class, () -> Applicability.businessTypeValue(id, " "));
+        assertThrows(IllegalArgumentException.class, () -> Applicability.businessTypes(
+            java.util.Collections.nCopies(Applicability.MAX_TERMS + 1, id), null, AppliesToBusinessType.Match.ANY));
+    }
+
+    @Test
     public void composedTypesMembersAndInheritedMethodsSharePortableTerms() throws Exception {
         String key = MetadataSemantics.APPLIES_TO_KEY;
         var expected = MetadataUtils.parseExpands(Base.class).get(key);

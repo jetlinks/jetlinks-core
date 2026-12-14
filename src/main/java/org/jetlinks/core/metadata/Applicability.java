@@ -18,6 +18,15 @@ import java.util.Set;
  */
 public final class Applicability {
     public static final String BUSINESS_TYPE = "business-type-membership";
+    public static final String BUSINESS_TYPE_ID = "businessTypeId";
+    public static final String CLASSIFICATION_SCHEME = "classificationScheme";
+
+    /** 条件树统计分组和叶子，值列表单独计数。与来源解析和筛选编辑器共用边界。 */
+    public static final int MAX_TERMS = 32;
+    public static final int MAX_VALUES = 128;
+    public static final int MAX_TEXT_LENGTH = 256;
+    public static final int MAX_TYPE_LENGTH = 128;
+    private static final int MAX_DEPTH = 4;
 
     private final List<Map<String, Object>> terms;
 
@@ -43,9 +52,9 @@ public final class Applicability {
         if (annotation instanceof AppliesToProperty property) {
             String[] values = property.value();
             String op = property.operator();
-            if (values.length == 0 || values.length > 128 || !Set.of("eq", "in").contains(op)
+            if (values.length == 0 || values.length > MAX_VALUES || !Set.of("eq", "in").contains(op)
                 || "eq".equals(op) && values.length != 1) throw invalid();
-            for (String value : values) text(value, 256);
+            for (String value : values) text(value, MAX_TEXT_LENGTH);
             return from(Map.of("terms", List.of(Map.of("column", property.property(), "termType", op,
                 "value", "in".equals(op) ? List.of(values) : values[0])))).definition();
         }
@@ -57,14 +66,20 @@ public final class Applicability {
         throw invalid();
     }
 
+    /** 缺省体系仅校验业务类型 ID，显式空体系无效。 */
+    public static Map<String, Object> businessTypeValue(String id, String scheme) {
+        String typeId = text(id, MAX_TYPE_LENGTH);
+        return scheme == null ? Map.of(BUSINESS_TYPE_ID, typeId)
+            : Map.of(BUSINESS_TYPE_ID, typeId, CLASSIFICATION_SCHEME, text(scheme, MAX_TYPE_LENGTH));
+    }
+
     /** 返回一个分组内部的条件，供注解和查询构造器复用。 */
     public static List<Map<String, Object>> businessTypes(Collection<String> ids, String scheme,
                                                            AppliesToBusinessType.Match match) {
-        if (ids.isEmpty() || ids.size() > 32 || match == null) throw invalid();
+        if (ids.isEmpty() || ids.size() > MAX_TERMS || match == null) throw invalid();
         List<Map<String, Object>> result = new ArrayList<>();
         for (String id : new LinkedHashSet<>(ids)) {
-            var value = scheme == null ? Map.of("businessTypeId", text(id, 128))
-                : Map.of("businessTypeId", text(id, 128), "classificationScheme", text(scheme, 128));
+            var value = businessTypeValue(id, scheme);
             String join = !result.isEmpty() && match == AppliesToBusinessType.Match.ANY ? "or" : "and";
             result.add(Map.of("column", "id", "termType", BUSINESS_TYPE, "value", value, "type", join));
         }
@@ -90,10 +105,10 @@ public final class Applicability {
     }
 
     private static List<Map<String, Object>> normalize(Object input, int depth, int[] count) {
-        if (!(input instanceof List<?> items) || items.isEmpty() || depth > 4) throw invalid();
+        if (!(input instanceof List<?> items) || items.isEmpty() || depth > MAX_DEPTH) throw invalid();
         List<Map<String, Object>> result = new ArrayList<>();
         for (Object item : items) {
-            if (!(item instanceof Map<?, ?> term) || ++count[0] > 32) throw invalid();
+            if (!(item instanceof Map<?, ?> term) || ++count[0] > MAX_TERMS) throw invalid();
             Object join = term.containsKey("type") ? term.get("type") : "and";
             if (!"and".equals(join) && (result.isEmpty() || !"or".equals(join))) throw invalid();
             if (term.containsKey("terms")) {
@@ -110,12 +125,12 @@ public final class Applicability {
     }
 
     private static Object copy(Object value, int depth) {
-        if (depth > 4) throw invalid();
+        if (depth > MAX_DEPTH) throw invalid();
         if (value instanceof String || value instanceof Number || value instanceof Boolean) return value;
-        if (value instanceof List<?> values && !values.isEmpty() && values.size() <= 128) {
+        if (value instanceof List<?> values && !values.isEmpty() && values.size() <= MAX_VALUES) {
             return values.stream().map(v -> copy(v, depth + 1)).toList();
         }
-        if (value instanceof Map<?, ?> values && !values.isEmpty() && values.size() <= 128) {
+        if (value instanceof Map<?, ?> values && !values.isEmpty() && values.size() <= MAX_VALUES) {
             Map<String, Object> result = new LinkedHashMap<>();
             values.forEach((key, v) -> {
                 if (!(key instanceof String name)) throw invalid();
