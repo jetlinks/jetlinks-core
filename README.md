@@ -14,6 +14,24 @@
 6. 事件总线
 7. 通用工具类
 
+## 对象、属性和功能的适用范围
+
+同一组声明可放在对象类、字段、getter 或命令类，也可以组合成业务注解。
+
+```java
+@Retention(RetentionPolicy.RUNTIME)
+@Target({ElementType.TYPE, ElementType.FIELD, ElementType.METHOD})
+@AppliesToProperty(property = "region", value = "east")
+@AppliesToBusinessType({"service", "maintenance"})
+public @interface EasternService { }
+```
+
+含义为区域是 east，且具备 service 或 maintenance 中的任一类型。将 `match` 设为 `AppliesToBusinessType.Match.ALL` 可要求同时具备。不同声明取交集，组合注解可通过 `@AliasFor` 暴露参数。
+
+两种声明都基于 `@Expands`，由 [MetadataSemantics](src/main/java/org/jetlinks/core/metadata/MetadataSemantics.java) 注册结构化编码和合并规则。解析端使用 `MetadataUtils.parseExpands(element)`，模型端通过 `MetadataSemantics.appliesTo(metadata)` 读取 [Applicability](src/main/java/org/jetlinks/core/metadata/Applicability.java)。动态装配使用 `MetadataSemantics.withAppliesTo(metadata, scope)`。远端只需读取 `expands.appliesTo.terms`，无须加载声明类或解析注解名。
+
+适用范围只说明候选条件。来源负责属性白名单、实际归属、权限和动作执行。未知条件不能视为命中。只在公开条件中使用可向模型消费者披露的逻辑属性与值。
+
 ## 设备认证入口
 
 `AuthenticationPrincipal.isPlatformCredentialsOnly()` 默认 false，保留旧调用者的协议鉴权回退。

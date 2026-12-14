@@ -411,7 +411,14 @@ public class MetadataUtils {
      */
     public static Map<String, Object> parseExpands(AnnotatedElement element, ExpandsMerge rules) {
         if (!(element instanceof Method method)) {
-            return parseExpands(rules, element.getAnnotations());
+            Map<String, Object> result = parseExpands(rules, element.getAnnotations());
+            if (element instanceof Class<?> type) {
+                // 仅结构化声明继承类型层次上的约束，普通扩展保持原有 Java 继承规则。
+                MergedAnnotations.from(type, MergedAnnotations.SearchStrategy.TYPE_HIERARCHY, RepeatableContainers.none())
+                    .stream().filter(a -> a.getAggregateIndex() > 0)
+                    .forEach(a -> MetadataParser.projectDeclaration(a, null, result, rules));
+            }
+            return result;
         }
         Map<String, Object> expands = new HashMap<>();
         // 按声明层级分别解析：普通命名空间保留最近声明，严格语义仍能发现父子冲突。
@@ -694,6 +701,21 @@ public class MetadataUtils {
 
         }
 
+        private static ExpandsMerge declarationRule(String key, ExpandsMerge rules) {
+            ExpandsMerge local = rules.field(key, ExpandsMerge.KEEP_FIRST);
+            return local.hasDeclaration() ? local : ExpandsMerges.declarationRule(key);
+        }
+
+        private static void projectDeclaration(MergedAnnotation<?> annotation, String key,
+                                               Map<String, Object> target, ExpandsMerge rules) {
+            Expands declared = annotation.getType().getDeclaredAnnotation(Expands.class);
+            if (declared == null || key != null && !key.equals(declared.key())) return;
+            ExpandsMerge rule = declarationRule(declared.key(), rules);
+            if (rule.hasDeclaration()) {
+                rules.put(target, declared.key(), rule.encode(annotation.synthesize()), rule);
+            }
+        }
+
         static void parseExpands(Annotation[] annotation,
                                  boolean includeName,
                                  Map<String, Object> container,
@@ -728,6 +750,16 @@ public class MetadataUtils {
                         Map<String, Object> c = container;
                         ExpandsMerge childRules = rules;
 
+                        if (declarationRule(exp.key(), rules).hasDeclaration()) {
+                            // 从原始组合注解合成声明，保留 @AliasFor、同名成员及各自的分组。
+                            if (includeName) {
+                                if (ann instanceof Expands || ann instanceof Expands.List) {
+                                    throw new IllegalArgumentException("Structured expansion requires its declaration: " + exp.key());
+                                }
+                                context.stream().forEach(a -> projectDeclaration(a, exp.key(), container, rules));
+                            }
+                            continue;
+                        }
                         boolean namespaced = includeName && StringUtils.hasText(exp.key());
                         if (namespaced) {
                             c = new HashMap<>();

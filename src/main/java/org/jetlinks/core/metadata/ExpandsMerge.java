@@ -2,6 +2,7 @@ package org.jetlinks.core.metadata;
 
 import org.springframework.util.ObjectUtils;
 
+import java.lang.annotation.Annotation;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashSet;
@@ -10,6 +11,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.BiPredicate;
 import java.util.function.BinaryOperator;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
@@ -29,12 +31,20 @@ public final class ExpandsMerge {
 
     private final BinaryOperator<Object> merger;
 
+    private final Function<Annotation, Object> declaration;
+
     private ExpandsMerge(BinaryOperator<Object> merger) {
+        this(merger, null);
+    }
+
+    private ExpandsMerge(BinaryOperator<Object> merger, Function<Annotation, Object> declaration) {
+        this.declaration = declaration;
         this.fields = Map.of();
         this.merger = Objects.requireNonNull(merger, "merger");
     }
 
     private ExpandsMerge(Map<String, ExpandsMerge> fields) {
+        this.declaration = null;
         this.fields = Map.copyOf(fields);
         this.merger = this::mergeObjects;
     }
@@ -48,6 +58,23 @@ public final class ExpandsMerge {
      */
     public static ExpandsMerge of(BinaryOperator<Object> merger) {
         return new ExpandsMerge(merger);
+    }
+
+    /**
+     * 结构化声明在来源处一次性编码，传输和后续合并仅使用编码后的值。
+     * 例如组合注解的多个条件需要各自保留括号，不能先把同名成员平铺到一个 map。
+     */
+    public static ExpandsMerge declarations(Function<Annotation, Object> encode, BinaryOperator<Object> merge) {
+        return new ExpandsMerge(merge, Objects.requireNonNull(encode, "encode"));
+    }
+
+    public boolean hasDeclaration() {
+        return declaration != null;
+    }
+
+    public Object encode(Annotation annotation) {
+        if (declaration == null) throw new IllegalStateException("No annotation encoder");
+        return Objects.requireNonNull(declaration.apply(annotation), "encoded declaration");
     }
 
     /**
