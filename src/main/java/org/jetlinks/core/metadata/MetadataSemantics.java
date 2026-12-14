@@ -39,6 +39,7 @@ public final class MetadataSemantics {
     public static final String SEMANTIC_TYPES_KEY = "semanticTypes";
     public static final String SEMANTIC_ID_KEY = "semanticId";
     public static final String PROPERTY_ROLE_KEY = "semanticRole";
+    public static final String OPERATION_PROTOCOL_KEY = "operationProtocol";
     public static final String FUNCTION_KIND_KEY = "functionKind";
     public static final String EVENT_KIND_KEY = "eventKind";
     public static final String RELATION_SEMANTIC_KEY = "semantic";

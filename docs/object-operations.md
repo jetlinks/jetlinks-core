@@ -222,6 +222,12 @@ public interface ThingMetadata extends Metadata, Jsonable {
 
 语义注解和可选关系目录通过统一物模型表达；ObjectType 旧接口与独立模型获取分别验证。旧来源的默认适配不证明其已经获得新能力；旧接口的编码形状保持，不能无条件给全部物模型响应追加新字段。
 
+### 原命令的可靠执行声明
+
+在兑现保证的命令类或处理方法上使用 `@OperationSemantics(operationIdParameter = "requestId", durableIdempotency = true)`。若只承诺持久受理，显式设置 `completion = OperationSemantics.Completion.accepted`。同来源只读回执查询由 `lookup` 声明。提供查询不自动赋予重复执行的许可。未声明的来源不推断幂等性。
+
+沿用 `FunctionMetadata.expands.operationProtocol`。从接口方法或父类继承，也可用作领域注解的元注解。最近的完整声明整体覆盖上层，同层矛盾声明报错。业务无需手写 `@Expands`。实际服务须独立校验身份、参数、权限并兑现原业务回执。
+
 ## 3. 语义词汇与元数据
 
 ### 3.1 最小枚举
