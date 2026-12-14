@@ -786,6 +786,10 @@ public class MetadataUtils {
                         resolveAttrs(exp.value(), (key, value) -> valueRules.put(target, key, value, ExpandsMerge.KEEP_FIRST));
                         if (namespaced) {
                             // 普通命名空间保留整体覆盖；只有定义方显式声明时才合并子键。
+                            if (exp.rejectConflicts() && container.containsKey(exp.key())
+                                && !Objects.deepEquals(container.get(exp.key()), c)) {
+                                throw new IllegalArgumentException("Conflicting declarations of " + exp.key());
+                            }
                             rules.put(container, exp.key(), c, ExpandsMerge.OVERWRITE);
                         }
                     }

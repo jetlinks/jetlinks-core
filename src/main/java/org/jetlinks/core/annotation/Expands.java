@@ -38,6 +38,9 @@ public @interface Expands {
      */
     Attr[] value() default {};
 
+    /** 同一声明层的命名空间必须一致，子类重写仍按层级整体覆盖。 */
+    boolean rejectConflicts() default false;
+
 
     @Target({ANNOTATION_TYPE, FIELD, METHOD, PARAMETER})
     @Retention(RetentionPolicy.RUNTIME)
