@@ -38,6 +38,24 @@ import static org.junit.Assert.*;
 
 public class CommandMetadataResolverTest {
 
+    @Test
+    public void thingIdentityRemainsDiscoverableInCommandInputAndOutput() {
+        FunctionMetadata metadata = CommandMetadataResolver.resolve(IdentityCommand.class);
+        ObjectType input = (ObjectType) metadata.getInputs().get(0).getValueType();
+        ObjectType output = (ObjectType) metadata.getOutput();
+        assertEquals(java.util.Set.of("type", "id"), input.getProperties().stream()
+            .map(PropertyMetadata::getId).collect(java.util.stream.Collectors.toSet()));
+        assertEquals(java.util.Set.of("type", "id"), output.getProperties().stream()
+            .map(PropertyMetadata::getId).collect(java.util.stream.Collectors.toSet()));
+    }
+
+    public static class IdentityCommand extends AbstractCommand<Mono<org.jetlinks.core.things.ThingId>, IdentityCommand> {
+        @Schema(description = "原对象完整身份")
+        public org.jetlinks.core.things.ThingId getObject() {
+            return getOrNull("object", org.jetlinks.core.things.ThingId.class);
+        }
+    }
+
     @BeforeClass
     public static void messages() {
         StaticMessageSource source = new StaticMessageSource();

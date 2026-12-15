@@ -24,6 +24,11 @@ public final class ExpandsMerges {
     private ExpandsMerges() {
     }
 
+    /** 声明编码属于协议。显式局部合并规则也要接收已编码的内容，不能回退为原始注解成员。 */
+    public static ExpandsMerge declarationRule(String key) {
+        return defaults.getOrDefault(key, ExpandsMerge.KEEP_FIRST);
+    }
+
     /**
      * 取得本次解析或合并使用的不可变快照，不逐字段重新查找规则。
      * 未注册字段继续使用调用入口提供的原有覆盖策略。

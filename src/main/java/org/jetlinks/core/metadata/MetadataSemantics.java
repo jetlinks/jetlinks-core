@@ -51,6 +51,7 @@ public final class MetadataSemantics {
     public static final String ATTENTION_KEY = "attention";
     public static final String OBSERVED_AT_KEY = "observedAt";
     public static final String QUALITY_KEY = "quality";
+    public static final String APPLIES_TO_KEY = "appliesTo";
     public static final String REFERENCE_KEY = "reference";
     public static final String REFERENCE_TYPE_KEY = "targetType";
     public static final String REFERENCE_RELATION_KEY = "relationId";
@@ -105,6 +106,7 @@ public final class MetadataSemantics {
     ));
 
     static {
+        mergeRules.put(APPLIES_TO_KEY, ExpandsMerge.declarations(Applicability::describe, Applicability::intersect));
         mergeRules.put(VALUE_KIND_KEY, same(VALUE_KIND_KEY, Objects::deepEquals));
         mergeRules.put(VALIDITY_KEY, ExpandsMerge.object(Map.of(
             FROM_KEY, same(VALIDITY_KEY + "." + FROM_KEY, Objects::deepEquals),
@@ -136,6 +138,16 @@ public final class MetadataSemantics {
     private static final Set<String> EXCLUSIVE_VALUE_KINDS = Set.of("observed", "forecast", "nominal", "setpoint");
 
     private MetadataSemantics() {
+    }
+
+    /** 读取公开的候选条件。是否命中及当前用户能否操作仍由来源判定。 */
+    public static Optional<Applicability> appliesTo(Metadata metadata) {
+        return metadata.getExpand(APPLIES_TO_KEY).map(Applicability::from);
+    }
+
+    /** 为对象、属性或功能追加一项必要条件，不覆盖原有声明。 */
+    public static <M extends Metadata> M withAppliesTo(M metadata, Applicability condition) {
+        return declare(metadata, APPLIES_TO_KEY, condition.definition());
     }
 
     /**
