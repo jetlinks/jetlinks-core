@@ -147,6 +147,23 @@ public class MetadataSemanticsTest {
     }
 
     @Test
+    public void enumNamesAreExactAndModelChangesRemainVisible() {
+        SimpleFunctionMetadata function = new SimpleFunctionMetadata();
+        function.expand("functionKind", "query");
+        assertEquals(FunctionKind.query, MetadataSemantics.functionKind(function).orElseThrow());
+        function.expand("functionKind", "QUERY");
+        assertFalse(MetadataSemantics.functionKind(function).isPresent());
+        function.expand("functionKind", "result");
+        assertFalse(MetadataSemantics.functionKind(function).isPresent());
+        SimplePropertyMetadata property = SimplePropertyMetadata.of("reading", "Reading", LongType.GLOBAL);
+        property.expand("semanticRole", "value");
+        assertEquals(PropertySemanticRole.result, MetadataSemantics.propertyRole(property).orElseThrow());
+        assertEquals("value", MetadataSemantics.propertyRoleTerm(property).orElseThrow());
+        property.expand("semanticRole", "query");
+        assertFalse(MetadataSemantics.propertyRole(property).isPresent());
+    }
+
+    @Test
     public void should_not_classify_unknown_or_malformed_declarations() {
         SimpleFunctionMetadata function = new SimpleFunctionMetadata();
         function.expand("functionKind", "future-kind");

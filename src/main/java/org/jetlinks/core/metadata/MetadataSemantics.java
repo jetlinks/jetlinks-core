@@ -512,12 +512,20 @@ public final class MetadataSemantics {
         return new I18nSupportException.NoStackTrace("error.invalid_metadata_semantics", key);
     }
 
-    private static <E extends Enum<E>> Optional<E> parse(Class<E> type, String term) {
-        for (E constant : type.getEnumConstants()) {
-            if (constant.name().equals(term)) {
-                return Optional.of(constant);
+    // 只索引枚举本身。未知扩展词不进入索引，模型声明仍按调用读取。
+    private static final ClassValue<Map<String, Enum<?>>> ENUM_NAMES = new ClassValue<>() {
+        @Override
+        protected Map<String, Enum<?>> computeValue(Class<?> type) {
+            Map<String, Enum<?>> names = new LinkedHashMap<>();
+            for (Object constant : type.getEnumConstants()) {
+                Enum<?> value = (Enum<?>) constant;
+                names.put(value.name(), value);
             }
+            return Collections.unmodifiableMap(names);
         }
-        return Optional.empty();
+    };
+
+    private static <E extends Enum<E>> Optional<E> parse(Class<E> type, String term) {
+        return Optional.ofNullable(type.cast(ENUM_NAMES.get(type).get(term)));
     }
 }
