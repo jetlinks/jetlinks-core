@@ -169,10 +169,8 @@ public class TraceFlux<T> extends FluxOperator<T, T> {
 
             ReactiveSpanBuilder builder = new ReactiveSpanBuilderWrapper(tracer.spanBuilder(name.toString()));
 
-            Context ctx = context
-                .<Context>getOrEmpty(Context.class)
-                .orElseGet(defaultContext)
-                .with(TraceHolder.SPAN_NAME, name);
+            Context parent = context.<Context>getOrEmpty(Context.class).orElseGet(defaultContext);
+            Context ctx = parent.with(TraceHolder.SPAN_NAME, name);
 
             if (null != onSubscription) {
                 this.onSubscription.accept(context, builder);
@@ -183,8 +181,9 @@ public class TraceFlux<T> extends FluxOperator<T, T> {
                 .setStartTimestamp(now)
                 .setParent(ctx)
                 .startSpan();
-            try (Scope ignored = span.makeCurrent()) {
-                this.source.subscribe(new TraceSubscriber<>(now, actual, span, onNext, onComplete, onError, ctx));
+            Context child = TraceHolder.withSpan(parent, ctx, span);
+            try (Scope ignored = child.makeCurrent()) {
+                this.source.subscribe(new TraceSubscriber<>(now, actual, span, onNext, onComplete, onError, child));
             } catch (Throwable e) {
                 Operators.error(actual, e);
                 span.recordException(e);

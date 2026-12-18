@@ -173,10 +173,8 @@ public class TraceMono<T> extends MonoOperator<T, T> {
 
             ReactiveSpanBuilder builder = new ReactiveSpanBuilderWrapper(tracer.spanBuilder(name.toString()));
 
-            Context ctx = context
-                .<Context>getOrEmpty(Context.class)
-                .orElseGet(defaultContext)
-                .with(TraceHolder.SPAN_NAME, name);
+            Context parent = context.<Context>getOrEmpty(Context.class).orElseGet(defaultContext);
+            Context ctx = parent.with(TraceHolder.SPAN_NAME, name);
 
             if (null != onSubscription) {
                 this.onSubscription.accept(context, builder);
@@ -187,8 +185,9 @@ public class TraceMono<T> extends MonoOperator<T, T> {
                 .setStartTimestamp(now)
                 .setParent(ctx)
                 .startSpan();
-            try (Scope ignored = span.makeCurrent()) {
-                this.source.subscribe(new TraceSubscriber<>(now, actual, span, onNext, onComplete, onError, ctx));
+            Context child = TraceHolder.withSpan(parent, ctx, span);
+            try (Scope ignored = child.makeCurrent()) {
+                this.source.subscribe(new TraceSubscriber<>(now, actual, span, onNext, onComplete, onError, child));
             } catch (Throwable e) {
                 actual.onError(e);
                 span.recordException(e);
