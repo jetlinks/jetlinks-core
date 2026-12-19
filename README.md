@@ -59,6 +59,8 @@ Token 声明数字格式时优先满足格式约束；具体模式的格式支�
 
 只读对象指标与注解元数据见 [对象指标与属性元数据](docs/metrics.md)，复用 `MetadataUtils`、组合注解及 `Metrics.observe`，与下方执行过程观测分别承接各自的生命周期。
 
+跨请求合批时，`TraceHolder.batchContext` 仅分离由本地追踪器从根上下文生成的 Span。调用方仍须隔离事务并比较其余上下文。共享查询在公共上下文中使用 `traceBatch` 关联请求，按请求使用 `replay` 恢复信号分发期间的追踪作用域。外部传入或修改过的 OpenTelemetry Context 保留原样。
+
 Monitor 执行观测的 API、SPI、兼容边界与验证入口见 [执行观测说明](docs/monitor-observation.md)。
 
 ## 连接指标快照

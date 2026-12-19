@@ -1,7 +1,10 @@
 package org.jetlinks.core.trace;
 
 import io.opentelemetry.api.OpenTelemetry;
+import io.opentelemetry.api.common.AttributeKey;
+import io.opentelemetry.api.common.Attributes;
 import io.opentelemetry.api.trace.Span;
+import io.opentelemetry.api.trace.SpanContext;
 import io.opentelemetry.context.Context;
 import io.opentelemetry.context.ContextKey;
 import io.opentelemetry.context.Scope;
@@ -17,6 +20,7 @@ import reactor.core.publisher.Mono;
 import reactor.function.Consumer3;
 import reactor.util.context.ContextView;
 
+import java.util.Collection;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
@@ -46,6 +50,79 @@ public class TraceHolder {
     }
 
     static final ContextKey<CharSequence> SPAN_NAME = ContextKey.named("spanName");
+
+    // 仅标记由本地追踪器从 root 创建的上下文。添加任何外部键都会返回未标记的原生 Context。
+    private record TraceContext(Context delegate) implements Context {
+        @Override
+        public <V> V get(ContextKey<V> key) {
+            return delegate.get(key);
+        }
+
+        @Override
+        public <V> Context with(ContextKey<V> key, V value) {
+            return delegate.with(key, value);
+        }
+    }
+
+    static Context withSpan(Context parent, Context named, Span span) {
+        Context child = span.storeInContext(named);
+        return parent == Context.root() || parent instanceof TraceContext ? new TraceContext(child) : child;
+    }
+
+    /**
+     * 仅分离本地追踪器创建的有效 Span，保留其他全部键。返回原对象时不得分离追踪信息。
+     * 调用方仍需校验业务上下文和事务是否允许共享操作。
+     */
+    public static ContextView batchContext(ContextView caller) {
+        Context ctx = caller.getOrDefault(Context.class, null);
+        if (!(ctx instanceof TraceContext)) {
+            return caller;
+        }
+        Span span = Span.fromContext(ctx);
+        if (!span.isRecording() || span.getSpanContext() != caller.getOrDefault(SpanContext.class, null)) {
+            return caller;
+        }
+        // 显式指定根，防止使用触发发批线程的当前 Span。
+        return reactor.util.context.Context.of(caller)
+            .delete(SpanContext.class)
+            .put(Context.class, Context.root());
+    }
+
+    /** 在共享操作上关联各条请求，并在请求上留下可由本地追踪存储读取的批次引用。 */
+    public static <T> Flux<T> traceBatch(String name, Collection<ContextView> callers, Flux<T> source) {
+        return Flux.deferContextual(ctx -> {
+            SpanContext batch = ctx.getOrDefault(SpanContext.class, null);
+            if (batch != null && batch.isValid()) {
+                Attributes ref = Attributes.of(AttributeKey.stringKey("batch.trace_id"), batch.getTraceId(),
+                                               AttributeKey.stringKey("batch.span_id"), batch.getSpanId());
+                for (ContextView caller : callers) {
+                    Span.fromContext(caller.get(Context.class)).addEvent(name, ref);
+                }
+            }
+            return source;
+        }).as(FluxTracer.create(name, builder -> {
+            for (ContextView caller : callers) {
+                builder.addLink(caller.get(SpanContext.class));
+            }
+        }));
+    }
+
+    /** 向原订阅者分发值、空完成或错误时，同步调用也应看到自己的追踪上下文。 */
+    public static <T> Mono<T> replay(Mono<T> source, ContextView caller) {
+        Context ctx = caller.getOrDefault(Context.class, null);
+        if (ctx == null) {
+            return source;
+        }
+        return source.materialize().flatMap(signal -> Mono.create(sink -> {
+            try (Scope ignored = ctx.makeCurrent()) {
+                if (signal.isOnError()) {
+                    sink.error(signal.getThrowable());
+                } else {
+                    sink.success(signal.get());
+                }
+            }
+        }));
+    }
 
     //全局应用名: -Dtrace.app.name
     private static String GLOBAL_APP_NAME = System.getProperty("trace.app.name", "default");

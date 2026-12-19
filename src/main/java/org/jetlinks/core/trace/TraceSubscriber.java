@@ -47,6 +47,7 @@ class TraceSubscriber<T> extends BaseSubscriber<T> implements ReactiveSpan {
     private final long startWithNanos;
     private final Instant startWith;
     private final Context context;
+    private final io.opentelemetry.context.Context traceContext;
 
     public TraceSubscriber(Instant startWith,
                            CoreSubscriber<? super T> actual,
@@ -62,15 +63,15 @@ class TraceSubscriber<T> extends BaseSubscriber<T> implements ReactiveSpan {
         this.onError = onError;
         this.startWithNanos = System.nanoTime();
         this.startWith = startWith;
-        this.context = reactor.util.context.Context
-            .of(actual.currentContext())
+        this.traceContext = ctx;
+        this.context = actual.currentContext()
             .put(SpanContext.class, span.getSpanContext())
-            .put(io.opentelemetry.context.Context.class, span.storeInContext(ctx));
+            .put(io.opentelemetry.context.Context.class, ctx);
     }
 
     @Override
     protected void hookOnSubscribe(@Nonnull Subscription subscription) {
-        try (Scope ignored = span.makeCurrent()) {
+        try (Scope ignored = traceContext.makeCurrent()) {
             actual.onSubscribe(this);
         }
     }
@@ -94,7 +95,7 @@ class TraceSubscriber<T> extends BaseSubscriber<T> implements ReactiveSpan {
             log.warn("Failed to record error on trace span, traceId={}", traceId, traceError);
         }
 
-        try (Scope ignored = span.makeCurrent()) {
+        try (Scope ignored = traceContext.makeCurrent()) {
             actual.onError(throwable);
         }
     }
@@ -108,9 +109,7 @@ class TraceSubscriber<T> extends BaseSubscriber<T> implements ReactiveSpan {
     @Override
     protected void hookFinally(@Nonnull SignalType type) {
 
-        try (Scope ignored = context
-            .get(io.opentelemetry.context.Context.class)
-            .makeCurrent()) {
+        try (Scope ignored = traceContext.makeCurrent()) {
             span.end(startWith.plusNanos(System.nanoTime() - startWithNanos));
         }
 
@@ -133,7 +132,7 @@ class TraceSubscriber<T> extends BaseSubscriber<T> implements ReactiveSpan {
         }
         stateSet = true;
         NEXT_COUNT.incrementAndGet(this);
-        try (Scope ignored = span.makeCurrent()) {
+        try (Scope ignored = traceContext.makeCurrent()) {
             actual.onNext(value);
         }
     }
@@ -148,7 +147,7 @@ class TraceSubscriber<T> extends BaseSubscriber<T> implements ReactiveSpan {
             span.setStatus(StatusCode.OK);
         }
         stateSet = true;
-        try (Scope ignored = span.makeCurrent()) {
+        try (Scope ignored = traceContext.makeCurrent()) {
             actual.onComplete();
         }
     }
