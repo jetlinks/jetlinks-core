@@ -406,8 +406,7 @@ public final class MetadataSemantics {
 
     /** 仅接受实际动作上的布尔真值。功能分类、权限和回执协议各自独立。 */
     public static boolean isAutomatable(FunctionMetadata function) {
-        return Boolean.TRUE.equals(value(function.getExpands(), AUTOMATABLE_KEY))
-            && functionKind(function).orElse(null) == FunctionKind.action;
+        return enabledAction(function, AUTOMATABLE_KEY);
     }
 
     /** 动态模型沿用原动作的参数、身份和领域概念。 */
@@ -417,22 +416,24 @@ public final class MetadataSemantics {
     }
 
     public static boolean isObjectCreate(FunctionMetadata function) {
-        return Boolean.TRUE.equals(value(function.getExpands(), OBJECT_CREATE_KEY))
+        return enabledAction(function, OBJECT_CREATE_KEY);
+    }
+
+    private static boolean enabledAction(FunctionMetadata function, String key) {
+        return Boolean.TRUE.equals(value(function.getExpands(), key))
             && functionKind(function).orElse(null) == FunctionKind.action;
     }
 
     /** 注解和外部模型使用同一约束。 */
     public static void validateFunction(Map<String, Object> expands) {
-        Object creation = value(expands, OBJECT_CREATE_KEY);
-        if (creation != null && (!Boolean.TRUE.equals(creation)
-            || !FunctionKind.action.name().equals(expands.get(FUNCTION_KIND_KEY)))) {
-            throw invalid(OBJECT_CREATE_KEY);
-        }
-        Object enabled = value(expands, AUTOMATABLE_KEY);
-        if (enabled != null && (!(enabled instanceof Boolean)
-            || Boolean.TRUE.equals(enabled) && !FunctionKind.action.name().equals(expands.get(FUNCTION_KIND_KEY)))) {
+        boolean action = FunctionKind.action.name().equals(value(expands, FUNCTION_KIND_KEY));
+        // FunctionSemantics 在所有功能上都写入默认 automatable=false，创建标志只接受显式声明。
+        Object automation = value(expands, AUTOMATABLE_KEY);
+        if (automation != null && (!(automation instanceof Boolean) || Boolean.TRUE.equals(automation) && !action)) {
             throw invalid(AUTOMATABLE_KEY);
         }
+        Object creation = value(expands, OBJECT_CREATE_KEY);
+        if (creation != null && (!action || !Boolean.TRUE.equals(creation))) throw invalid(OBJECT_CREATE_KEY);
     }
 
     /** @return 命令声明的内置用途，例如读取快照为 query；未声明或自定义用途为空，不能默认允许执行 */
