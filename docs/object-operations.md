@@ -1,5 +1,7 @@
 # ObjectOperations SPI 设计
 
+枚举元数据以原 `EnumDict.getValue()` 为键，同时保留默认文本和 `getI18nCode()`。普通命令输出与只读属性共用同一约定，消费端按请求语言调用 `MetadataUtils.resolveI18nMessage`。普通 Java 枚举继续使用常量名称。 `EnumType.Element` 与所属的 `Metadata` 一样支持 Java 序列化，跨服务传输会保留枚举原值、文本和说明。
+
 状态：已实现首期通用 SPI、relation 适配和后端接口。本文维护对象操作及语义契约；Monitor 采集与传播、本体业务模板继续在各自原文档维护。具体来源的支持范围与集中验证见第 9 节。
 
 字段元数据即使在解析时已按当前语言生成 name／description，仍保留原声明的 `i18nKeys`。命令模板和 RPC 可以缓存／传递同一模型，再通过 `getI18nName(locale)`、`getI18nDescription(locale)` 或来源的展示投影读取请求语言；原 name／description 仍作为默认文案，不因读取其他语言而修改共享模型。
@@ -239,7 +241,7 @@ public interface ThingMetadata extends Metadata, Jsonable {
 ```java
 // org.jetlinks.core.metadata
 public enum SemanticType {
-    resource, observation, event, activity, result
+    resource, observation, event, activity, result, record
 }
 
 public enum PropertySemanticRole {
@@ -259,7 +261,7 @@ public enum RelationSemantic {
 
 角色允许重叠：指标记录可同时为 observation/result，告警发生可同时为 event/result。它们不是互斥 OWL 类；业务类型仍有自己的 typeId，不为每种告警、短信重试扩充枚举。
 
-resource 表示独立业务主体。有稳定 ID 的观测、事件和执行也可以被引用，无需全部成为一级管理资源或登记为 Thing；具有独立办理生命周期的告警单、工单可以按业务需要声明 resource。
+`resource` 表示独立管理主体。`record` 表示可以追踪的业务单据或档案，例如工单、巡检异常和入账。单据的状态、实际作业 `activity`、发生事实 `event` 和核验输出 `result` 分别取证。稳定 ID、独立页面或办理流程本身都不足以推导资源分类。跨版本读取用 `semanticTypeTerms` 保留全部词汇，`semanticTypes` 只返回当前枚举识别的部分。
 
 ### 3.2 MetadataSemantics
 
