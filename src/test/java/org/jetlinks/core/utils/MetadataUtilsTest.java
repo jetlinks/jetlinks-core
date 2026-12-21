@@ -12,6 +12,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import lombok.Getter;
 import lombok.Setter;
+import org.hswebframework.web.dict.I18nEnumDict;
 import org.hswebframework.web.validator.CreateGroup;
 import org.jetlinks.core.JsonViews;
 import org.jetlinks.core.annotation.Attr;
@@ -23,6 +24,7 @@ import org.jetlinks.core.metadata.DataType;
 import org.jetlinks.core.metadata.ExpandsMerge;
 import org.jetlinks.core.metadata.types.ArrayType;
 import org.jetlinks.core.metadata.types.DateTimeType;
+import org.jetlinks.core.metadata.types.EnumType;
 import org.jetlinks.core.metadata.types.ObjectType;
 import org.jetlinks.core.metadata.types.StringType;
 import org.jetlinks.core.utils.json.ObjectMappers;
@@ -30,6 +32,7 @@ import org.junit.Assert;
 import org.junit.Test;
 import org.springframework.core.ResolvableType;
 import org.springframework.core.annotation.AliasFor;
+import org.springframework.context.support.StaticMessageSource;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
@@ -40,12 +43,34 @@ import java.lang.annotation.Target;
 import java.sql.Timestamp;
 import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
 import static java.lang.annotation.ElementType.*;
 
 public class MetadataUtilsTest {
+
+    private enum Mode implements I18nEnumDict<String> {
+        manual;
+
+        public String getValue() { return "M"; }
+        public String getText() { return "Manual"; }
+    }
+
+    @Test
+    public void commandOutputRetainsEnumKeysAcrossLocales() {
+        var model = (EnumType) MetadataUtils.parseType(ResolvableType.forClass(Mode.class));
+        var element = model.getElements().get(0);
+        var messages = new StaticMessageSource();
+        messages.addMessage(Mode.manual.getI18nCode(), Locale.CHINESE, "手动");
+        messages.addMessage(Mode.manual.getI18nCode(), Locale.JAPANESE, "手動");
+        Assert.assertEquals("M", element.getValue());
+        Assert.assertEquals("手动", MetadataUtils.resolveI18nMessage(Locale.CHINESE, model, "M", element.getText(), messages));
+        Assert.assertEquals("手動", MetadataUtils.resolveI18nMessage(Locale.JAPANESE, model, "M", element.getText(), messages));
+        Assert.assertEquals("Manual", MetadataUtils.resolveI18nMessage(Locale.ENGLISH, model, "M", element.getText(), messages));
+        Assert.assertEquals("Manual", element.getText());
+    }
 
 
     @Test

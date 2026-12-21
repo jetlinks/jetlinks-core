@@ -1,5 +1,7 @@
 # ObjectOperations SPI 设计
 
+枚举元数据以原 `EnumDict.getValue()` 为键，同时保留默认文本和 `getI18nCode()`。普通命令输出与只读属性共用同一约定，消费端按请求语言调用 `MetadataUtils.resolveI18nMessage`。普通 Java 枚举继续使用常量名称。 `EnumType.Element` 与所属的 `Metadata` 一样支持 Java 序列化，跨服务传输会保留枚举原值、文本和说明。
+
 状态：已实现首期通用 SPI、relation 适配和后端接口。本文维护对象操作及语义契约；Monitor 采集与传播、本体业务模板继续在各自原文档维护。具体来源的支持范围与集中验证见第 9 节。
 
 字段元数据即使在解析时已按当前语言生成 name／description，仍保留原声明的 `i18nKeys`。命令模板和 RPC 可以缓存／传递同一模型，再通过 `getI18nName(locale)`、`getI18nDescription(locale)` 或来源的展示投影读取请求语言；原 name／description 仍作为默认文案，不因读取其他语言而修改共享模型。
