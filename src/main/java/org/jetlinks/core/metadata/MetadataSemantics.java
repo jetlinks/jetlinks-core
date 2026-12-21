@@ -41,6 +41,7 @@ public final class MetadataSemantics {
     public static final String PROPERTY_ROLE_KEY = "semanticRole";
     public static final String OPERATION_PROTOCOL_KEY = "operationProtocol";
     public static final String FUNCTION_KIND_KEY = "functionKind";
+    public static final String AUTOMATABLE_KEY = "automatable";
     public static final String EVENT_KIND_KEY = "eventKind";
     public static final String RELATION_SEMANTIC_KEY = "semantic";
     public static final String GRAPH_SUBJECT_KEY = "graphSubject";
@@ -75,6 +76,9 @@ public final class MetadataSemantics {
     public static final ConfigKey<String> FUNCTION_KIND =
         ConfigKey.of(FUNCTION_KIND_KEY, FUNCTION_KIND_KEY, String.class);
 
+    public static final ConfigKey<Boolean> AUTOMATABLE =
+        ConfigKey.of(AUTOMATABLE_KEY, AUTOMATABLE_KEY, Boolean.class);
+
     public static final ConfigKey<String> EVENT_KIND =
         ConfigKey.of(EVENT_KIND_KEY, EVENT_KIND_KEY, String.class);
 
@@ -86,6 +90,7 @@ public final class MetadataSemantics {
         SEMANTIC_ID.getKey(), same(SEMANTIC_ID.getKey(), Objects::deepEquals),
         PROPERTY_ROLE.getKey(), same(PROPERTY_ROLE.getKey(), Objects::deepEquals),
         FUNCTION_KIND.getKey(), same(FUNCTION_KIND.getKey(), Objects::deepEquals),
+        AUTOMATABLE_KEY, same(AUTOMATABLE_KEY, Objects::deepEquals),
         EVENT_KIND.getKey(), same(EVENT_KIND.getKey(), Objects::deepEquals),
         RELATION_SEMANTIC.getKey(), same(RELATION_SEMANTIC.getKey(), Objects::deepEquals),
         GRAPH_SUBJECT_KEY, same(GRAPH_SUBJECT_KEY, Objects::deepEquals),
@@ -385,6 +390,33 @@ public final class MetadataSemantics {
         return value == null || "".equals(value) ? null : text(value, PRESENTATION_KEY + "." + key);
     }
 
+    /** 对来源正在构造的动作模型设置自动化资格，不修改共享的扩展表。 */
+    public static <F extends FunctionMetadata> F withAutomatable(F function, boolean enabled) {
+        if (functionKind(function).orElse(null) != FunctionKind.action) {
+            throw invalid(AUTOMATABLE_KEY);
+        }
+        var expands = new LinkedHashMap<String, Object>();
+        if (function.getExpands() != null) expands.putAll(function.getExpands());
+        expands.put(AUTOMATABLE_KEY, enabled);
+        function.setExpands(expands);
+        return function;
+    }
+
+    /** 仅接受实际动作上的布尔真值。功能分类、权限和回执协议各自独立。 */
+    public static boolean isAutomatable(FunctionMetadata function) {
+        return Boolean.TRUE.equals(value(function.getExpands(), AUTOMATABLE_KEY))
+            && functionKind(function).orElse(null) == FunctionKind.action;
+    }
+
+    /** 注解和外部模型使用同一约束，不能把查询声明为自动化动作。 */
+    public static void validateFunction(Map<String, Object> expands) {
+        Object enabled = value(expands, AUTOMATABLE_KEY);
+        if (enabled != null && (!(enabled instanceof Boolean)
+            || Boolean.TRUE.equals(enabled) && !FunctionKind.action.name().equals(expands.get(FUNCTION_KIND_KEY)))) {
+            throw invalid(AUTOMATABLE_KEY);
+        }
+    }
+
     /** @return 命令声明的内置用途，例如读取快照为 query；未声明或自定义用途为空，不能默认允许执行 */
     public static Optional<FunctionKind> functionKind(FunctionMetadata function) {
         return term(function.getExpands(), FUNCTION_KIND.getKey(), FunctionKind.class);
@@ -457,6 +489,7 @@ public final class MetadataSemantics {
         properties.setExpands(model.getExpands());
         validateType(properties, path + "properties", visited, additional);
         for (var function : model.getFunctions()) {
+            validateFunction(function.getExpands());
             var inputs = new ObjectType();
             inputs.setProperties(function.getInputs());
             validateType(inputs, path + "functions." + function.getId() + ".inputs", visited, additional);

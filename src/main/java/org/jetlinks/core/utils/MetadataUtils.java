@@ -399,6 +399,9 @@ public class MetadataUtils {
     public static Map<String, Object> parseExpands(ExpandsMerge rules, Annotation... annotations) {
         Map<String, Object> expands = new HashMap<>();
         MetadataParser.parseExpands(annotations, true, expands, rules);
+        if (expands.containsKey(MetadataSemantics.FUNCTION_KIND_KEY)) {
+            MetadataSemantics.validateFunction(expands);
+        }
         return expands;
     }
 
