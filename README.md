@@ -32,6 +32,10 @@ public @interface EasternService { }
 
 适用范围只说明候选条件。来源负责属性白名单、实际归属、权限和动作执行。未知条件不能视为命中。只在公开条件中使用可向模型消费者披露的逻辑属性与值。
 
+## 类型创建语义
+
+`@ObjectCreate` 在无需实例的原命令上声明主动创建当前类型的用途。它组合 `@FunctionSemantics(FunctionKind.action)`，可与领域概念、参数引用和 `@OperationSemantics` 一起使用。动态模型先声明动作用途，再调用 `MetadataSemantics.withObjectCreate`。使用方通过 `MetadataSemantics.isObjectCreate` 识别。该语义本身不授予执行权、自动化资格或幂等保证。
+
 ## 设备认证入口
 
 `AuthenticationPrincipal.isPlatformCredentialsOnly()` 默认 false，保留旧调用者的协议鉴权回退。

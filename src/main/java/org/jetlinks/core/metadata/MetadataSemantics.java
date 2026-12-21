@@ -41,6 +41,7 @@ public final class MetadataSemantics {
     public static final String PROPERTY_ROLE_KEY = "semanticRole";
     public static final String OPERATION_PROTOCOL_KEY = "operationProtocol";
     public static final String FUNCTION_KIND_KEY = "functionKind";
+    public static final String OBJECT_CREATE_KEY = "objectCreate";
     public static final String AUTOMATABLE_KEY = "automatable";
     public static final String EVENT_KIND_KEY = "eventKind";
     public static final String RELATION_SEMANTIC_KEY = "semantic";
@@ -111,6 +112,7 @@ public final class MetadataSemantics {
     ));
 
     static {
+        mergeRules.put(OBJECT_CREATE_KEY, same(OBJECT_CREATE_KEY, Objects::deepEquals));
         mergeRules.put(APPLIES_TO_KEY, ExpandsMerge.declarations(Applicability::describe, Applicability::intersect));
         mergeRules.put(VALUE_KIND_KEY, same(VALUE_KIND_KEY, Objects::deepEquals));
         mergeRules.put(VALIDITY_KEY, ExpandsMerge.object(Map.of(
@@ -404,17 +406,34 @@ public final class MetadataSemantics {
 
     /** 仅接受实际动作上的布尔真值。功能分类、权限和回执协议各自独立。 */
     public static boolean isAutomatable(FunctionMetadata function) {
-        return Boolean.TRUE.equals(value(function.getExpands(), AUTOMATABLE_KEY))
+        return enabledAction(function, AUTOMATABLE_KEY);
+    }
+
+    /** 动态模型沿用原动作的参数、身份和领域概念。 */
+    public static <F extends FunctionMetadata> F withObjectCreate(F function) {
+        if (functionKind(function).orElse(null) != FunctionKind.action) throw invalid(OBJECT_CREATE_KEY);
+        return declare(function, OBJECT_CREATE_KEY, true);
+    }
+
+    public static boolean isObjectCreate(FunctionMetadata function) {
+        return enabledAction(function, OBJECT_CREATE_KEY);
+    }
+
+    private static boolean enabledAction(FunctionMetadata function, String key) {
+        return Boolean.TRUE.equals(value(function.getExpands(), key))
             && functionKind(function).orElse(null) == FunctionKind.action;
     }
 
-    /** 注解和外部模型使用同一约束，不能把查询声明为自动化动作。 */
+    /** 注解和外部模型使用同一约束。 */
     public static void validateFunction(Map<String, Object> expands) {
-        Object enabled = value(expands, AUTOMATABLE_KEY);
-        if (enabled != null && (!(enabled instanceof Boolean)
-            || Boolean.TRUE.equals(enabled) && !FunctionKind.action.name().equals(expands.get(FUNCTION_KIND_KEY)))) {
+        boolean action = FunctionKind.action.name().equals(value(expands, FUNCTION_KIND_KEY));
+        // FunctionSemantics 在所有功能上都写入默认 automatable=false，创建标志只接受显式声明。
+        Object automation = value(expands, AUTOMATABLE_KEY);
+        if (automation != null && (!(automation instanceof Boolean) || Boolean.TRUE.equals(automation) && !action)) {
             throw invalid(AUTOMATABLE_KEY);
         }
+        Object creation = value(expands, OBJECT_CREATE_KEY);
+        if (creation != null && (!action || !Boolean.TRUE.equals(creation))) throw invalid(OBJECT_CREATE_KEY);
     }
 
     /** @return 命令声明的内置用途，例如读取快照为 query；未声明或自定义用途为空，不能默认允许执行 */
