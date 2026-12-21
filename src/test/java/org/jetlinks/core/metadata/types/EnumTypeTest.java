@@ -7,6 +7,10 @@ import org.jetlinks.core.utils.SerializeUtils;
 import org.junit.Assert;
 import org.junit.Test;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
 import java.util.Collections;
 import java.util.Map;
 
@@ -50,6 +54,19 @@ public class EnumTypeTest extends JsonableTestBase<EnumType> {
 
         assertNotNull(instance.getValueType());
         assertEquals("int", instance.getValueType().getId());
+    }
+
+    @Test
+    public void shouldPreserveEnumMetadataAcrossJavaSerialization() throws Exception {
+        EnumType type = newInstance();
+        fillSampleData(type);
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (ObjectOutputStream output = new ObjectOutputStream(bytes)) {
+            output.writeObject(type);
+        }
+        try (ObjectInputStream input = new ObjectInputStream(new ByteArrayInputStream(bytes.toByteArray()))) {
+            assertSampleData((EnumType) input.readObject());
+        }
     }
 
     @Test

@@ -197,6 +197,25 @@ public class PresentationAnnotationsTest {
             .expectError(org.hswebframework.web.exception.I18nSupportException.class).verify();
     }
 
+    @SemanticTypes(SemanticType.record)
+    public static class BusinessRecord {
+        @Schema @SemanticRole(PropertySemanticRole.identity)
+        private String id;
+    }
+
+    @Test
+    public void recordUsesTheOpenVocabularyAcrossAnnotationsAndDynamicModels() {
+        var output = (org.jetlinks.core.metadata.types.ObjectType) MetadataUtils.parseType(ResolvableType.forClass(BusinessRecord.class));
+        assertArrayEquals(new String[]{"record"}, (String[]) output.getExpands().get("semanticTypes"));
+        var model = MetadataSemantics.withSemanticTypes(new SimpleDeviceMetadata(), SemanticType.record);
+        assertEquals(java.util.Set.of("record"), MetadataSemantics.semanticTypeTerms(model));
+        model.expand("semanticTypes", List.of("record", "domain:case", "record", "result"));
+        var restored = new SimpleDeviceMetadata();
+        restored.fromJson(model.toJson());
+        assertEquals(java.util.Set.of("record", "domain:case", "result"), MetadataSemantics.semanticTypeTerms(restored));
+        assertEquals(java.util.Set.of(SemanticType.record, SemanticType.result), MetadataSemantics.semanticTypes(restored));
+    }
+
     @SemanticTypes({SemanticType.observation, SemanticType.result})
     public static class Observation {
         @Schema(title = "记录") @SemanticRole(PropertySemanticRole.identity)

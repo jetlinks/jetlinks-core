@@ -1022,8 +1022,10 @@ public class MetadataUtils {
                     if (constant instanceof EnumDict) {
                         EnumDict<?> dict = ((EnumDict<?>) constant);
                         enumType.addElement(EnumType.Element.of(String.valueOf(dict.getValue()), dict.getText()));
-                        if (!resolveMessages) {
-                            keys.put(String.valueOf(dict.getValue()), List.of(dict.getI18nCode()));
+                        // 命令输出和只读属性均可跨请求复用，不能丢失枚举值的原始翻译键。
+                        String code = dict.getI18nCode();
+                        if (StringUtils.hasText(code)) {
+                            keys.put(String.valueOf(dict.getValue()), List.of(code));
                         }
                     } else {
                         Enum<?> dict = ((Enum<?>) constant);

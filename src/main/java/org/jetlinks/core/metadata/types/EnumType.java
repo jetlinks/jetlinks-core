@@ -13,6 +13,7 @@ import org.jetlinks.core.metadata.Converter;
 import org.jetlinks.core.metadata.DataType;
 import org.jetlinks.core.metadata.ValidateResult;
 
+import java.io.Serializable;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -162,7 +163,9 @@ public class EnumType extends AbstractType<EnumType> implements DataType {
     @Setter
     @AllArgsConstructor(staticName = "of")
     @NoArgsConstructor
-    public static class Element {
+    public static class Element implements Serializable {
+        private static final long serialVersionUID = 1L;
+
         private String value;
 
         private String text;
