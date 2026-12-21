@@ -4,6 +4,7 @@ import org.jetlinks.core.annotation.GraphSubject;
 import org.jetlinks.core.annotation.SemanticRole;
 import org.jetlinks.core.annotation.SemanticTypes;
 import org.jetlinks.core.annotation.command.FunctionSemantics;
+import org.jetlinks.core.annotation.command.ObjectCreate;
 import org.jetlinks.core.annotation.ui.Presentation;
 import org.jetlinks.core.command.AbstractCommand;
 import org.jetlinks.core.command.CommandMetadataResolver;
@@ -314,5 +315,33 @@ public class PresentationAnnotationsTest {
         @Schema @Presentation(primary = true)
         private double first;
         @Schema @Presentation(primary = true) private double second;
+    }
+    @ObjectCreate
+    void registerAsset() {
+    }
+
+    @Test
+    public void creationIsAnExplicitActionAndKeepsTheDomainConcept() throws Exception {
+        var model = new SimpleFunctionMetadata();
+        model.setExpands(MetadataUtils.parseExpands(getClass().getDeclaredMethod("registerAsset")));
+        assertTrue(MetadataSemantics.isObjectCreate(model));
+        assertFalse(MetadataSemantics.isAutomatable(model));
+        var copy = new SimpleFunctionMetadata();
+        copy.fromJson(model.toJson());
+        assertTrue(MetadataSemantics.isObjectCreate(copy));
+
+        var dynamic = new SimpleFunctionMetadata();
+        dynamic.expand(MetadataSemantics.FUNCTION_KIND_KEY, "action");
+        MetadataSemantics.withSemanticId(dynamic, "assets.report");
+        assertFalse(MetadataSemantics.isObjectCreate(dynamic));
+        assertTrue(MetadataSemantics.isObjectCreate(MetadataSemantics.withObjectCreate(dynamic)));
+        assertEquals("assets.report", MetadataSemantics.semanticId(dynamic).orElseThrow());
+        var query = new SimpleFunctionMetadata();
+        query.expand(MetadataSemantics.FUNCTION_KIND_KEY, "query");
+        assertThrows(org.hswebframework.web.exception.I18nSupportException.class, () -> MetadataSemantics.withObjectCreate(query));
+        assertThrows(org.hswebframework.web.exception.I18nSupportException.class, () -> MetadataSemantics.validateFunction(Map.of(
+            MetadataSemantics.FUNCTION_KIND_KEY, "query", MetadataSemantics.OBJECT_CREATE_KEY, true)));
+        assertThrows(org.hswebframework.web.exception.I18nSupportException.class, () -> MetadataSemantics.validateFunction(Map.of(
+            MetadataSemantics.FUNCTION_KIND_KEY, "action", MetadataSemantics.OBJECT_CREATE_KEY, "true")));
     }
 }

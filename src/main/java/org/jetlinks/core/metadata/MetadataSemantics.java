@@ -41,6 +41,7 @@ public final class MetadataSemantics {
     public static final String PROPERTY_ROLE_KEY = "semanticRole";
     public static final String OPERATION_PROTOCOL_KEY = "operationProtocol";
     public static final String FUNCTION_KIND_KEY = "functionKind";
+    public static final String OBJECT_CREATE_KEY = "objectCreate";
     public static final String AUTOMATABLE_KEY = "automatable";
     public static final String EVENT_KIND_KEY = "eventKind";
     public static final String RELATION_SEMANTIC_KEY = "semantic";
@@ -111,6 +112,7 @@ public final class MetadataSemantics {
     ));
 
     static {
+        mergeRules.put(OBJECT_CREATE_KEY, same(OBJECT_CREATE_KEY, Objects::deepEquals));
         mergeRules.put(APPLIES_TO_KEY, ExpandsMerge.declarations(Applicability::describe, Applicability::intersect));
         mergeRules.put(VALUE_KIND_KEY, same(VALUE_KIND_KEY, Objects::deepEquals));
         mergeRules.put(VALIDITY_KEY, ExpandsMerge.object(Map.of(
@@ -408,8 +410,24 @@ public final class MetadataSemantics {
             && functionKind(function).orElse(null) == FunctionKind.action;
     }
 
-    /** 注解和外部模型使用同一约束，不能把查询声明为自动化动作。 */
+    /** 动态模型沿用原动作的参数、身份和领域概念。 */
+    public static <F extends FunctionMetadata> F withObjectCreate(F function) {
+        if (functionKind(function).orElse(null) != FunctionKind.action) throw invalid(OBJECT_CREATE_KEY);
+        return declare(function, OBJECT_CREATE_KEY, true);
+    }
+
+    public static boolean isObjectCreate(FunctionMetadata function) {
+        return Boolean.TRUE.equals(value(function.getExpands(), OBJECT_CREATE_KEY))
+            && functionKind(function).orElse(null) == FunctionKind.action;
+    }
+
+    /** 注解和外部模型使用同一约束。 */
     public static void validateFunction(Map<String, Object> expands) {
+        Object creation = value(expands, OBJECT_CREATE_KEY);
+        if (creation != null && (!Boolean.TRUE.equals(creation)
+            || !FunctionKind.action.name().equals(expands.get(FUNCTION_KIND_KEY)))) {
+            throw invalid(OBJECT_CREATE_KEY);
+        }
         Object enabled = value(expands, AUTOMATABLE_KEY);
         if (enabled != null && (!(enabled instanceof Boolean)
             || Boolean.TRUE.equals(enabled) && !FunctionKind.action.name().equals(expands.get(FUNCTION_KIND_KEY)))) {
