@@ -209,6 +209,61 @@ public class PresentationAnnotationsTest {
         private long sampledAt;
     }
 
+    @Test
+    public void automationIsExplicitAndIndependentOfBusinessClassification() throws Exception {
+        var action = CommandMetadataResolver.resolve(Adjust.class);
+        assertTrue(MetadataSemantics.isAutomatable(action));
+        assertEquals(java.util.Set.of(SemanticType.activity), MetadataSemantics.semanticTypes(action));
+        var manual = CommandMetadataResolver.resolve(Manual.class);
+        assertFalse(MetadataSemantics.isAutomatable(manual));
+        assertFalse(MetadataSemantics.isAutomatable(CommandMetadataResolver.resolve(Unclassified.class)));
+        var instance = SimpleFunctionMetadata.of(manual);
+        instance.setExpands(manual.getExpands());
+        assertTrue(MetadataSemantics.isAutomatable(MetadataSemantics.withAutomatable(instance, true)));
+        assertFalse(MetadataSemantics.isAutomatable(manual));
+        var copy = new SimpleFunctionMetadata();
+        copy.fromJson(instance.toJson());
+        assertTrue(MetadataSemantics.isAutomatable(copy));
+        assertFalse(MetadataSemantics.isAutomatable(MetadataSemantics.withAutomatable(instance, false)));
+        var method = Adjust.class.getDeclaredMethod("apply");
+        assertEquals(Boolean.TRUE, MetadataUtils.parseExpands(method).get(MetadataSemantics.AUTOMATABLE_KEY));
+    }
+
+    @Test
+    public void automationCannotBeInferredOrAppliedToQueries() {
+        var query = CommandMetadataResolver.resolve(Query.class);
+        assertFalse(MetadataSemantics.isAutomatable(query));
+        assertThrows(org.hswebframework.web.exception.I18nSupportException.class,
+            () -> MetadataSemantics.withAutomatable(query, true));
+        assertThrows(org.hswebframework.web.exception.I18nSupportException.class,
+            () -> MetadataUtils.parseExpands(InvalidQuery.class));
+        var malformed = SimpleFunctionMetadata.of(CommandMetadataResolver.resolve(Manual.class));
+        malformed.expand(MetadataSemantics.AUTOMATABLE_KEY, "true");
+        assertFalse(MetadataSemantics.isAutomatable(malformed));
+        assertThrows(org.hswebframework.web.exception.I18nSupportException.class,
+            () -> MetadataSemantics.validateFunction(malformed.getExpands()));
+        assertThrows(org.hswebframework.web.exception.I18nSupportException.class,
+            () -> MetadataUtils.mergeExpands(new HashMap<>(Map.of(MetadataSemantics.AUTOMATABLE_KEY, true)),
+                                            Map.of(MetadataSemantics.AUTOMATABLE_KEY, false)));
+    }
+
+    @FunctionSemantics(value = FunctionKind.action, automatable = true)
+    @SemanticTypes(SemanticType.activity)
+    public static class Adjust extends AbstractCommand<String, Adjust> {
+        @AutomaticAction public void apply() { }
+    }
+
+    @Target(METHOD)
+    @Retention(RetentionPolicy.RUNTIME)
+    @FunctionSemantics(value = FunctionKind.action, automatable = true)
+    public @interface AutomaticAction { }
+
+    @FunctionSemantics(FunctionKind.action)
+    public static class Manual extends AbstractCommand<String, Manual> { }
+
+    @FunctionSemantics(value = FunctionKind.query, automatable = true)
+    public static class InvalidQuery { }
+
     @FunctionSemantics(FunctionKind.query)
     public static class Query extends AbstractCommand<String, Query> {}
     public static class Unclassified extends AbstractCommand<String, Unclassified> {}

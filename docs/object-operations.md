@@ -168,7 +168,9 @@ supports [PR #51](https://github.com/jetlinks/jetlinks-supports/pull/51)；初�
 | --- | --- |
 | ThingMetadata.expands | 模型所描述数据的 semanticTypes，例如 resource、observation、event |
 | PropertyMetadata.expands | 原字段的 semanticRole；单位、枚举及值结构继续使用原 DataType |
-| FunctionMetadata.expands | functionKind=query/action，输入输出保留原模型 |
+| FunctionMetadata.expands | functionKind=query/action，automatable 标明动作能否由自动化调用，输入输出保留原模型 |
+
+固定动作通过 `@FunctionSemantics(value = FunctionKind.action, automatable = true)` 显式开放。动态来源对实际动作副本调用 `MetadataSemantics.withAutomatable(function, true)`，消费方通过 `MetadataSemantics.isAutomatable(function)` 判断。缺少声明时不开放，查询不能开放。该标志不授予调用权限，不声明幂等或完成保证。原模型分类独立保留。
 | Relation.expands | 原关系 ID 的 semantic，保留规范方向 |
 
 语义键及类型化读取集中在 core.metadata.MetadataSemantics；不向 Metadata 基础接口堆叠各类语义 getter，也不再维护一份语义状态。

@@ -26,4 +26,8 @@ import static java.lang.annotation.ElementType.*;
 public @interface FunctionSemantics {
     @Attr(key = MetadataSemantics.FUNCTION_KIND_KEY)
     FunctionKind value();
+
+    /** 仅动作可显式允许自动化调用。实际授权及操作回执仍由来源负责。 */
+    @Attr(key = MetadataSemantics.AUTOMATABLE_KEY)
+    boolean automatable() default false;
 }
