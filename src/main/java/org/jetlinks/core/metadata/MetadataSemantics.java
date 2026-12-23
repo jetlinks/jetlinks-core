@@ -58,6 +58,7 @@ public final class MetadataSemantics {
     public static final String REFERENCE_TYPE_KEY = "targetType";
     public static final String REFERENCE_RELATION_KEY = "relationId";
     public static final String REFERENCE_REVERSE_KEY = "reverse";
+    public static final String REFERENCE_DEFAULT_NAVIGATION_KEY = "defaultNavigation";
     public static final String REFERENCE_LABEL_KEY = "labelProperty";
     public static final String VALIDITY_KEY = "validity";
     public static final String FROM_KEY = "from";
@@ -99,6 +100,7 @@ public final class MetadataSemantics {
             REFERENCE_TYPE_KEY, same(REFERENCE_KEY + "." + REFERENCE_TYPE_KEY, Objects::deepEquals),
             REFERENCE_RELATION_KEY, same(REFERENCE_KEY + "." + REFERENCE_RELATION_KEY, Objects::deepEquals),
             REFERENCE_REVERSE_KEY, same(REFERENCE_KEY + "." + REFERENCE_REVERSE_KEY, Objects::deepEquals),
+            REFERENCE_DEFAULT_NAVIGATION_KEY, same(REFERENCE_KEY + "." + REFERENCE_DEFAULT_NAVIGATION_KEY, Objects::deepEquals),
             REFERENCE_LABEL_KEY, same(REFERENCE_KEY + "." + REFERENCE_LABEL_KEY, Objects::deepEquals)
         )),
         PRESENTATION_KEY, ExpandsMerge.object(Map.of(
@@ -271,6 +273,7 @@ public final class MetadataSemantics {
         Map<String, Object> values = new LinkedHashMap<>();
         values.put(REFERENCE_TYPE_KEY, text(mapping.targetType(), REFERENCE_KEY + "." + REFERENCE_TYPE_KEY));
         values.put(REFERENCE_REVERSE_KEY, mapping.reverse());
+        values.put(REFERENCE_DEFAULT_NAVIGATION_KEY, mapping.defaultNavigation());
         if (mapping.relationId() != null && !mapping.relationId().isEmpty()) {
             values.put(REFERENCE_RELATION_KEY, text(mapping.relationId(), REFERENCE_KEY + "." + REFERENCE_RELATION_KEY));
         }
@@ -288,12 +291,14 @@ public final class MetadataSemantics {
         Object declaration = value(property.getExpands(), REFERENCE_KEY);
         if (declaration == null) return Optional.empty();
         if (!(declaration instanceof Map<?, ?> mapping)) throw invalid(REFERENCE_KEY);
+        Object navigation = mapping.get(REFERENCE_DEFAULT_NAVIGATION_KEY);
+        if (navigation != null && !(navigation instanceof Boolean)) throw invalid(REFERENCE_KEY + "." + REFERENCE_DEFAULT_NAVIGATION_KEY);
         Object reverse = mapping.get(REFERENCE_REVERSE_KEY);
         if (reverse != null && !(reverse instanceof Boolean)) throw invalid(REFERENCE_KEY + "." + REFERENCE_REVERSE_KEY);
         return Optional.of(new PropertyReferenceMapping(
             text(mapping.get(REFERENCE_TYPE_KEY), REFERENCE_KEY + "." + REFERENCE_TYPE_KEY),
             optionalReferenceText(mapping, REFERENCE_RELATION_KEY), Boolean.TRUE.equals(reverse),
-            optionalReferenceText(mapping, REFERENCE_LABEL_KEY)));
+            optionalReferenceText(mapping, REFERENCE_LABEL_KEY), Boolean.TRUE.equals(navigation)));
     }
 
     private static String optionalReferenceText(Map<?, ?> mapping, String key) {

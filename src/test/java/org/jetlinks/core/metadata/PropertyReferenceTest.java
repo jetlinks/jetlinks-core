@@ -29,6 +29,18 @@ public class PropertyReferenceTest {
     }
 
     @Test
+    public void navigationRequiresExplicitBooleanAndSurvivesRoundTrip() {
+        var original = new PropertyReferenceMapping("area", null);
+        assertFalse(original.defaultNavigation());
+        var field = SimplePropertyMetadata.of("resolved", "地区", StringType.GLOBAL);
+        MetadataSemantics.withReference(field, original.asDefaultNavigation());
+        assertTrue(MetadataSemantics.reference(field).orElseThrow().defaultNavigation());
+        field.expand(MetadataSemantics.REFERENCE_KEY, Map.of("targetType", "area", "defaultNavigation", "true"));
+        StepVerifier.create(Mono.fromRunnable(() -> MetadataSemantics.reference(field)))
+            .expectError(I18nSupportException.class).verify();
+    }
+
+    @Test
     public void annotationAndDynamicDeclarationsShareEncodingAndPreserveOriginalType() throws Exception {
         var property = SimplePropertyMetadata.of("projectId", "所属项目", StringType.GLOBAL);
         property.setExpands(MetadataUtils.parseExpands(WorkOrder.class.getDeclaredField("projectId")));
