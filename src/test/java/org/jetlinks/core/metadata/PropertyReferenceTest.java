@@ -26,6 +26,9 @@ public class PropertyReferenceTest {
 
         @PropertyReference(targetType = "person", reverse = true)
         String reviewer;
+
+        @PropertyReference(targetType = "person", relationId = "leads", reverse = true, matchCurrent = true)
+        String lead;
     }
 
     @Test
@@ -44,6 +47,25 @@ public class PropertyReferenceTest {
         assertEquals(StringType.ID, decoded.getValueType().getId());
         assertEquals(PropertySemanticRole.modelId, MetadataSemantics.propertyRole(decoded).orElseThrow());
         assertEquals("projectId", decoded.getId());
+    }
+
+    @Test
+    public void onlyExplicitMatchingRequiresAnExistingRelationDeclaration() throws Exception {
+        var property = SimplePropertyMetadata.of("lead", "Lead", StringType.GLOBAL);
+        property.setExpands(MetadataUtils.parseExpands(WorkOrder.class.getDeclaredField("lead")));
+        var mapping = new PropertyReferenceMapping("person", "leads", true, null, true);
+        assertEquals(mapping, MetadataSemantics.reference(property).orElseThrow());
+        var dynamic = SimplePropertyMetadata.of("lead", "Lead", StringType.GLOBAL);
+        MetadataSemantics.withReference(dynamic, mapping);
+        assertEquals(property.getExpands(), dynamic.getExpands());
+        property.expand("reference", Map.of("targetType", "person", "relationId", "leads"));
+        assertFalse(MetadataSemantics.reference(property).orElseThrow().matchCurrent());
+        for (Object flag : new Object[]{true, "true"}) {
+            property.expand("reference", Map.of("targetType", "person", "matchCurrent", flag));
+            assertThrows(I18nSupportException.class, () -> MetadataSemantics.reference(property));
+        }
+        assertThrows(I18nSupportException.class, () -> MetadataSemantics.withReference(property,
+            new PropertyReferenceMapping("person", null, false, null, true)));
     }
 
     @Test
