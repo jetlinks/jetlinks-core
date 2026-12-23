@@ -852,6 +852,8 @@ MetadataSemantics.validateOutput(output);
 
 ### 7.8 对象标识与字段引用
 
+对命令的单值引用参数，`@PropertyReference(matchCurrent = true)` 表示提交值须与动作目标经指定关系及方向得到的当前唯一引用一致。必须同时声明 `relationId`。可选参数仅在确认关联为空时可省略。多值、目标未确定、查询失败或无权限时不能据此选择或替换原值。引用标识由配置显式固定，执行来源仍负责复核并发变更。缺省或旧声明等价于 false，普通引用不因存在关系名而限制为现有对象。核心只编码约束，不加载对象或引入查询器。
+
 来源明确区分自身标识、业务编号、指向其他对象的字段和普通数据，消费者据此统一呈现；设备的产品、工单的项目和人员的部门使用相同契约。本节的值对象、注解、默认合并与前端消费已实现；设备来源完成最小声明，真实运行服务需重启加载。
 
 实施前：`PropertySemanticRole` 的 identity、subjectId、modelId 等用途不能表达“这个字符串指向哪个类型的对象、对应哪条关系”。`DeviceObjectProvider` 原已声明设备到产品的 product 关系，但 productId、productName 只是普通字符串。现在通过 `PropertyReferenceMapping` 连接原关系，而不按字段名过滤或生成另一条关系。

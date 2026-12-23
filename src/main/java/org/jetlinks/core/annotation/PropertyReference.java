@@ -34,6 +34,10 @@ public @interface PropertyReference {
     @Attr(key = MetadataSemantics.REFERENCE_REVERSE_KEY)
     boolean reverse() default false;
 
+    /** @return 单值参数需匹配当前目标的指定关联。仅描述约束，不自动填充或更换引用。 */
+    @Attr(key = MetadataSemantics.REFERENCE_MATCH_CURRENT_KEY)
+    boolean matchCurrent() default false;
+
     /** @return 在来源和目标已知且只有一个明确默认引用时建议使用该字段 */
     @Attr(key = MetadataSemantics.REFERENCE_DEFAULT_NAVIGATION_KEY)
     boolean defaultNavigation() default false;
