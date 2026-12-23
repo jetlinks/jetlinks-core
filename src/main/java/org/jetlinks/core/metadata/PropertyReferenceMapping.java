@@ -11,13 +11,26 @@ import java.io.Serializable;
  * @param reverse 相对当前对象是否反向浏览该关系，不改变规范关系方向
  * @param labelProperty 同层已公开的名称字段；null 表示没有来源名称快照
  * @param matchCurrent 单值输入须匹配当前对象的指定关联，默认关闭
+ * @param defaultNavigation 同一来源到该目标的默认引用，仅用于选择提示，不改变已保存路径或权限
  * @since 1.3.3
  * @see org.jetlinks.core.annotation.PropertyReference
  * @see MetadataSemantics#reference(PropertyMetadata)
  */
-public record PropertyReferenceMapping(String targetType, String relationId, boolean reverse,
-                                       String labelProperty, boolean matchCurrent) implements Serializable {
+public record PropertyReferenceMapping(
+    String targetType,
+    String relationId,
+    boolean reverse,
+    String labelProperty,
+    boolean matchCurrent,
+    boolean defaultNavigation
+) implements Serializable {
+
     private static final long serialVersionUID = 1L;
+
+    public PropertyReferenceMapping(String targetType, String relationId, boolean reverse,
+                                    String labelProperty, boolean matchCurrent) {
+        this(targetType, relationId, reverse, labelProperty, matchCurrent, false);
+    }
 
     public PropertyReferenceMapping(String targetType, String relationId, boolean reverse, String labelProperty) {
         this(targetType, relationId, reverse, labelProperty, false);
@@ -26,5 +39,10 @@ public record PropertyReferenceMapping(String targetType, String relationId, boo
     /** 单值和数组共用此映射；是否多值由原字段 DataType 决定。 */
     public PropertyReferenceMapping(String targetType, String relationId) {
         this(targetType, relationId, false, null);
+    }
+
+    /** 将此引用声明为默认导航候选。调用方仍需校验目标可达且候选唯一。 */
+    public PropertyReferenceMapping asDefaultNavigation() {
+        return new PropertyReferenceMapping(targetType, relationId, reverse, labelProperty, matchCurrent, true);
     }
 }

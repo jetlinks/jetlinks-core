@@ -38,6 +38,10 @@ public @interface PropertyReference {
     @Attr(key = MetadataSemantics.REFERENCE_MATCH_CURRENT_KEY)
     boolean matchCurrent() default false;
 
+    /** @return 在来源和目标已知且只有一个明确默认引用时建议使用该字段 */
+    @Attr(key = MetadataSemantics.REFERENCE_DEFAULT_NAVIGATION_KEY)
+    boolean defaultNavigation() default false;
+
     /** @return 同层已公开的名称字段 ID；不接受脚本或任意查询表达式 */
     @Attr(key = MetadataSemantics.REFERENCE_LABEL_KEY, ignoreEmpty = true)
     String labelProperty() default "";

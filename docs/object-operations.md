@@ -867,7 +867,9 @@ MetadataSemantics.validateOutput(output);
 | 指向产品、部门、项目等对象 | 新增一个可选、类型化的字段引用说明 | 原值类型不变，字符串/数组仍沿原 DataType；对象名称、进入目标及关系消费使用统一引用处理 |
 | 温度、说明、状态等数据 | 原字段角色、DataType 和展示声明 | 按原值类型渲染，不根据 Id 后缀或名称推测语义 |
 
-原 `PropertyMetadata.expands` 增加可选 reference 声明，core 提供统一键、可序列化的 `PropertyReferenceMapping`、`MetadataSemantics.withReference/reference` 及组合注解 `@PropertyReference`。成员为 targetType、可选 relationId、reverse（默认 false）；可选 labelProperty 仅引用同层已公开字段，表示来源提供的对象名称快照。字段自身就是 ID 值的读取位置，不增加表达式、任意脚本、表连接或另一套 DataType。数组元素复用同一说明；本轮前端消费当前对象的顶层属性，嵌套结构继续沿原类型渲染。
+原 `PropertyMetadata.expands` 增加可选 reference 声明，core 提供统一键、可序列化的 `PropertyReferenceMapping`、`MetadataSemantics.withReference/reference` 及组合注解 `@PropertyReference`。成员为 targetType、可选 relationId、reverse（默认 false）；可选 labelProperty 仅引用同层已公开字段，表示来源提供的对象名称快照。`defaultNavigation` 是可选的引用提示，默认关闭。若同一来源有多个属性指向同一目标类型，可在首选属性的 `@PropertyReference` 上设置 `defaultNavigation = true`，或在 `PropertyReferenceMapping` 上调用 `asDefaultNavigation()`。调用方按确定的来源与目标从已授权成员中选择唯一明确的默认引用，不改变权限、读取方式或显式路径。
+
+字段自身就是 ID 值的读取位置，不增加表达式、任意脚本、表连接或另一套 DataType。数组元素复用同一说明；本轮前端消费当前对象的顶层属性，嵌套结构继续沿原类型渲染。
 
 静态声明示例，动态字段使用 `MetadataSemantics.withReference`：
 
