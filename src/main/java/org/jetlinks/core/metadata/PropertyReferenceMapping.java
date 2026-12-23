@@ -15,20 +15,27 @@ import java.io.Serializable;
  * @see org.jetlinks.core.annotation.PropertyReference
  * @see MetadataSemantics#reference(PropertyMetadata)
  */
-public record PropertyReferenceMapping(String targetType, String relationId, boolean reverse,
-                                       String labelProperty, boolean defaultNavigation) implements Serializable {
+public record PropertyReferenceMapping(
+    String targetType,
+    String relationId,
+    boolean reverse,
+    String labelProperty,
+    boolean defaultNavigation
+) implements Serializable {
+
     private static final long serialVersionUID = 1L;
 
     public PropertyReferenceMapping(String targetType, String relationId, boolean reverse, String labelProperty) {
         this(targetType, relationId, reverse, labelProperty, false);
     }
 
-    public PropertyReferenceMapping asDefaultNavigation() {
-        return new PropertyReferenceMapping(targetType, relationId, reverse, labelProperty, true);
-    }
-
     /** 单值和数组共用此映射；是否多值由原字段 DataType 决定。 */
     public PropertyReferenceMapping(String targetType, String relationId) {
         this(targetType, relationId, false, null);
+    }
+
+    /** 将此引用声明为默认导航候选。调用方仍需校验目标可达且候选唯一。 */
+    public PropertyReferenceMapping asDefaultNavigation() {
+        return new PropertyReferenceMapping(targetType, relationId, reverse, labelProperty, true);
     }
 }

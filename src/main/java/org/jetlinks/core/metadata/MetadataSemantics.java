@@ -289,16 +289,27 @@ public final class MetadataSemantics {
      */
     public static Optional<PropertyReferenceMapping> reference(PropertyMetadata property) {
         Object declaration = value(property.getExpands(), REFERENCE_KEY);
-        if (declaration == null) return Optional.empty();
-        if (!(declaration instanceof Map<?, ?> mapping)) throw invalid(REFERENCE_KEY);
-        Object navigation = mapping.get(REFERENCE_DEFAULT_NAVIGATION_KEY);
-        if (navigation != null && !(navigation instanceof Boolean)) throw invalid(REFERENCE_KEY + "." + REFERENCE_DEFAULT_NAVIGATION_KEY);
-        Object reverse = mapping.get(REFERENCE_REVERSE_KEY);
-        if (reverse != null && !(reverse instanceof Boolean)) throw invalid(REFERENCE_KEY + "." + REFERENCE_REVERSE_KEY);
+        if (declaration == null) {
+            return Optional.empty();
+        }
+        if (!(declaration instanceof Map<?, ?> mapping)) {
+            throw invalid(REFERENCE_KEY);
+        }
         return Optional.of(new PropertyReferenceMapping(
             text(mapping.get(REFERENCE_TYPE_KEY), REFERENCE_KEY + "." + REFERENCE_TYPE_KEY),
-            optionalReferenceText(mapping, REFERENCE_RELATION_KEY), Boolean.TRUE.equals(reverse),
-            optionalReferenceText(mapping, REFERENCE_LABEL_KEY), Boolean.TRUE.equals(navigation)));
+            optionalReferenceText(mapping, REFERENCE_RELATION_KEY),
+            referenceFlag(mapping, REFERENCE_REVERSE_KEY),
+            optionalReferenceText(mapping, REFERENCE_LABEL_KEY),
+            referenceFlag(mapping, REFERENCE_DEFAULT_NAVIGATION_KEY)
+        ));
+    }
+
+    private static boolean referenceFlag(Map<?, ?> mapping, String key) {
+        Object value = mapping.get(key);
+        if (value != null && !(value instanceof Boolean)) {
+            throw invalid(REFERENCE_KEY + "." + key);
+        }
+        return Boolean.TRUE.equals(value);
     }
 
     private static String optionalReferenceText(Map<?, ?> mapping, String key) {

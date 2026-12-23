@@ -7,8 +7,6 @@ import org.jetlinks.core.annotation.SemanticRole;
 import org.jetlinks.core.metadata.types.StringType;
 import org.jetlinks.core.utils.MetadataUtils;
 import org.junit.Test;
-import reactor.core.publisher.Mono;
-import reactor.test.StepVerifier;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -26,18 +24,29 @@ public class PropertyReferenceTest {
 
         @PropertyReference(targetType = "person", reverse = true)
         String reviewer;
+
+        @PropertyReference(targetType = "area", defaultNavigation = true)
+        String resolved;
     }
 
     @Test
-    public void navigationRequiresExplicitBooleanAndSurvivesRoundTrip() {
+    public void navigationRequiresExplicitBooleanAndSurvivesRoundTrip() throws Exception {
         var original = new PropertyReferenceMapping("area", null);
-        assertFalse(original.defaultNavigation());
         var field = SimplePropertyMetadata.of("resolved", "地区", StringType.GLOBAL);
-        MetadataSemantics.withReference(field, original.asDefaultNavigation());
-        assertTrue(MetadataSemantics.reference(field).orElseThrow().defaultNavigation());
+        field.expand(MetadataSemantics.REFERENCE_KEY, Map.of("targetType", "area"));
+        assertFalse(MetadataSemantics.reference(field).orElseThrow().defaultNavigation());
+        field.expand(MetadataSemantics.REFERENCE_KEY, Map.of("targetType", "area", "defaultNavigation", false));
+        assertEquals(original, MetadataSemantics.reference(field).orElseThrow());
+
+        var annotated = SimplePropertyMetadata.of("resolved", "地区", StringType.GLOBAL);
+        annotated.setExpands(MetadataUtils.parseExpands(WorkOrder.class.getDeclaredField("resolved")));
+        var dynamic = SimplePropertyMetadata.of("resolved", "地区", StringType.GLOBAL);
+        MetadataSemantics.withReference(dynamic, original.asDefaultNavigation());
+        assertEquals(original.asDefaultNavigation(), MetadataSemantics.reference(annotated).orElseThrow());
+        assertEquals(MetadataSemantics.reference(annotated), MetadataSemantics.reference(dynamic));
+
         field.expand(MetadataSemantics.REFERENCE_KEY, Map.of("targetType", "area", "defaultNavigation", "true"));
-        StepVerifier.create(Mono.fromRunnable(() -> MetadataSemantics.reference(field)))
-            .expectError(I18nSupportException.class).verify();
+        assertThrows(I18nSupportException.class, () -> MetadataSemantics.reference(field));
     }
 
     @Test
@@ -73,19 +82,21 @@ public class PropertyReferenceTest {
     public void conflictingTargetsAreRejectedWithoutOverwritingTheDeclaration() {
         var property = SimplePropertyMetadata.of("owner", "负责人", StringType.GLOBAL);
         MetadataSemantics.withReference(property, new PropertyReferenceMapping("person", "owner"));
-        StepVerifier.create(Mono.fromRunnable(() -> MetadataSemantics.withReference(property,
-            new PropertyReferenceMapping("org", "owner")))).expectError(I18nSupportException.class).verify();
+        assertThrows(I18nSupportException.class, () -> MetadataSemantics.withReference(
+            property, new PropertyReferenceMapping("org", "owner")
+        ));
         assertEquals("person", MetadataSemantics.reference(property).orElseThrow().targetType());
         property.expand(MetadataSemantics.REFERENCE_KEY, Map.of("targetType", "person", "reverse", "false"));
-        StepVerifier.create(Mono.fromRunnable(() -> MetadataSemantics.reference(property)))
-            .expectError(I18nSupportException.class).verify();
+        assertThrows(I18nSupportException.class, () -> MetadataSemantics.reference(property));
     }
 
     @Test
     public void mappingsAreSerializableAndNamesNeverImplyReferences() throws Exception {
         var mapping = new PropertyReferenceMapping("project", "belongsTo");
         var bytes = new ByteArrayOutputStream();
-        try (var output = new ObjectOutputStream(bytes)) { output.writeObject(mapping); }
+        try (var output = new ObjectOutputStream(bytes)) {
+            output.writeObject(mapping);
+        }
         try (var input = new ObjectInputStream(new ByteArrayInputStream(bytes.toByteArray()))) {
             assertEquals(mapping, input.readObject());
         }
