@@ -7,6 +7,8 @@ import reactor.core.publisher.Mono;
  * 实现必须在真实写入处核验条件；先检查后执行普通 online 不能提供同等保证。
  * 返回 false 或空表示拒绝本次发布，不允许管理器回退为无条件写入。
  * 错误应继续传播，成功后管理器才发布本地会话与注册事件。
+ * 管理器只识别会话对象自身实现的能力，不通过 isWrapFrom/unwrap 从父设备取得发布权限。
+ * 同一设备的保活包装应使用 ConditionalKeepOnlineSession；子设备必须维护自己的连接归属。
  */
 public interface ConditionalDeviceSession extends DeviceSession {
 

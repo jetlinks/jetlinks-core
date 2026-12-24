@@ -68,11 +68,17 @@ class KeepOnlineDeviceSessionProvider implements DeviceSessionProvider {
 
                 return sessionMono
                     .switchIfEmpty(Mono.fromSupplier(() -> new LostDeviceSession(id, device, Transport.of(transport))))
-                    .map(_parent -> {
-                        KeepOnlineSession session = new KeepOnlineSession(_parent, Duration.ofMillis(timeout));
+                    .flatMap(_parent -> {
+                        // 条件会话不能因父会话恢复失败而降级为普通上线。
+                        if (data.getBooleanValue("conditional") && !(_parent instanceof ConditionalDeviceSession)) {
+                            return Mono.empty();
+                        }
+                        KeepOnlineSession session = _parent instanceof ConditionalDeviceSession conditional
+                            ? new ConditionalKeepOnlineSession(conditional, Duration.ofMillis(timeout))
+                            : new KeepOnlineSession(_parent, Duration.ofMillis(timeout));
                         session.setLastKeepAliveTime(lstTime);
                         session.setIgnoreParent(data.getBooleanValue("ignoreParent"));
-                        return session;
+                        return Mono.just(session);
                     });
             });
     }
@@ -88,6 +94,9 @@ class KeepOnlineDeviceSessionProvider implements DeviceSessionProvider {
         data.put("transport", session.getTransport().getId());
         data.put("ignoreParent", keepOnlineSession.isIgnoreParent());
         data.put("children", session.isWrapFrom(ChildrenDeviceSession.class));
+        if (session instanceof ConditionalDeviceSession) {
+            data.put("conditional", true);
+        }
         DeviceSession parent = keepOnlineSession.getParent();
 
         //父设备会话也是可序列化的
