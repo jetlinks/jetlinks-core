@@ -20,6 +20,19 @@ public class TestConfigStorage implements ConfigStorage {
     private final ConcurrentMap<String, Object> storage = new ConcurrentHashMap<>();
 
     @Override
+    public Mono<Boolean> compareAndSet(Map<String, Object> expected, Map<String, Object> updates, long notBefore, long deadline) {
+        return Mono.fromSupplier(() -> {
+            synchronized (storage) {
+                long now = System.currentTimeMillis();
+                if (now < notBefore || deadline > 0 && now >= deadline) return false;
+                if (expected.entrySet().stream().anyMatch(e -> !java.util.Objects.equals(storage.get(e.getKey()), e.getValue()))) return false;
+                updates.forEach((key, value) -> { if (value == null) storage.remove(key); else storage.put(key, value); });
+                return true;
+            }
+        });
+    }
+
+    @Override
     public boolean supportsAtomicUpdates() {
         return true;
     }
