@@ -70,12 +70,13 @@ class KeepOnlineDeviceSessionProvider implements DeviceSessionProvider {
                     .switchIfEmpty(Mono.fromSupplier(() -> new LostDeviceSession(id, device, Transport.of(transport))))
                     .flatMap(_parent -> {
                         // 条件会话不能因父会话恢复失败而降级为普通上线。
-                        if (data.getBooleanValue("conditional") && !(_parent instanceof ConditionalDeviceSession)) {
+                        ConditionalDeviceSession conditional = ConditionalDeviceSession.unwrap(_parent);
+                        if (data.getBooleanValue("conditional") && (conditional == null
+                            || !java.util.Objects.equals(deviceId, conditional.getDeviceId())
+                            || !java.util.Objects.equals(id, conditional.getId()))) {
                             return Mono.empty();
                         }
-                        KeepOnlineSession session = _parent instanceof ConditionalDeviceSession conditional
-                            ? new ConditionalKeepOnlineSession(conditional, Duration.ofMillis(timeout))
-                            : new KeepOnlineSession(_parent, Duration.ofMillis(timeout));
+                        KeepOnlineSession session = new KeepOnlineSession(_parent, Duration.ofMillis(timeout));
                         session.setLastKeepAliveTime(lstTime);
                         session.setIgnoreParent(data.getBooleanValue("ignoreParent"));
                         return Mono.just(session);
@@ -94,7 +95,7 @@ class KeepOnlineDeviceSessionProvider implements DeviceSessionProvider {
         data.put("transport", session.getTransport().getId());
         data.put("ignoreParent", keepOnlineSession.isIgnoreParent());
         data.put("children", session.isWrapFrom(ChildrenDeviceSession.class));
-        if (session instanceof ConditionalDeviceSession) {
+        if (ConditionalDeviceSession.unwrap(session) != null) {
             data.put("conditional", true);
         }
         DeviceSession parent = keepOnlineSession.getParent();

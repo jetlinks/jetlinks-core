@@ -13,37 +13,40 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.Assert.*;
 
-public class ConditionalKeepOnlineSessionTest {
+public class KeepOnlineConditionalSessionTest {
 
     @Test
     public void delegatesPublicationAndRemovalWithoutConvertingRejectionsOrErrors() {
         Session parent = new Session("device");
-        ConditionalKeepOnlineSession wrapper = new ConditionalKeepOnlineSession(parent, Duration.ofMinutes(1));
+        KeepOnlineSession wrapper = new KeepOnlineSession(parent, Duration.ofMinutes(1));
+        ConditionalDeviceSession publisher = ConditionalDeviceSession.unwrap(wrapper);
+        assertSame(parent, publisher);
         parent.result = Mono.just(false);
-        StepVerifier.create(wrapper.publishConnection("node-a", 123)).expectNext(false).verifyComplete();
+        StepVerifier.create(publisher.publishConnection("node-a", 123)).expectNext(false).verifyComplete();
         assertEquals("node-a", parent.serverId);
         assertEquals(123, parent.time);
         parent.result = Mono.empty();
-        StepVerifier.create(wrapper.unpublishConnection("node-b", 456)).verifyComplete();
+        StepVerifier.create(publisher.unpublishConnection("node-b", 456)).verifyComplete();
         assertEquals("node-b", parent.serverId);
         assertEquals(456, parent.time);
         parent.result = Mono.error(new IllegalStateException("storage unavailable"));
-        StepVerifier.create(wrapper.publishConnection("node-a", -1))
+        StepVerifier.create(publisher.publishConnection("node-a", -1))
             .expectErrorMessage("storage unavailable").verify();
-        StepVerifier.create(wrapper.unpublishConnection("node-a", 789))
+        StepVerifier.create(publisher.unpublishConnection("node-a", 789))
             .expectErrorMessage("storage unavailable").verify();
     }
 
     @Test
-    public void publicationUsesTheExplicitReplacementAtSubscriptionTime() {
+    public void replacementPreservesTheConnectionIdentityAndCapturedPublisher() {
         Session old = new Session("device"), current = new Session("device");
-        ConditionalKeepOnlineSession wrapper = new ConditionalKeepOnlineSession(old, Duration.ofMinutes(1));
-        Mono<Boolean> pending = wrapper.publishConnection("node-a", -1);
+        KeepOnlineSession wrapper = new KeepOnlineSession(old, Duration.ofMinutes(1));
+        ConditionalDeviceSession publisher = ConditionalDeviceSession.unwrap(wrapper);
+        Mono<Boolean> pending = Mono.defer(() -> publisher.publishConnection("node-a", -1));
         wrapper.replaceWith(current);
         StepVerifier.create(pending).expectNext(true).verifyComplete();
-        StepVerifier.create(wrapper.unpublishConnection("node-a", 123)).expectNext(true).verifyComplete();
-        assertEquals(0, old.calls.get());
-        assertEquals(2, current.calls.get());
+        StepVerifier.create(publisher.unpublishConnection("node-a", 123)).expectNext(true).verifyComplete();
+        assertEquals(2, old.calls.get());
+        assertEquals(0, current.calls.get());
         assertSame(current, wrapper.getParent());
     }
 
@@ -70,13 +73,13 @@ public class ConditionalKeepOnlineSessionTest {
         };
         DeviceSessionProviders.register(provider);
         try {
-            ConditionalKeepOnlineSession wrapper = new ConditionalKeepOnlineSession(parent, Duration.ofMinutes(1));
+            KeepOnlineSession wrapper = new KeepOnlineSession(parent, Duration.ofMinutes(1));
             wrapper.setIgnoreParent(true);
             byte[] bytes = KeepOnlineDeviceSessionProvider.INSTANCE.serialize(wrapper, registry).block();
             PersistentSession restored = KeepOnlineDeviceSessionProvider.INSTANCE.deserialize(bytes, registry).block();
-            assertTrue(restored instanceof ConditionalKeepOnlineSession);
+            assertTrue(restored instanceof KeepOnlineSession);
             assertTrue(((KeepOnlineSession) restored).isIgnoreParent());
-            StepVerifier.create(((ConditionalDeviceSession) restored).publishConnection("node-a", -1))
+            StepVerifier.create(ConditionalDeviceSession.unwrap(restored).publishConnection("node-a", -1))
                 .expectNext(true).verifyComplete();
             assertEquals(1, parent.calls.get());
 
@@ -91,12 +94,42 @@ public class ConditionalKeepOnlineSessionTest {
     @Test
     public void replacementCannotLoseTheCapabilityOrSwitchDeviceIdentity() {
         Session parent = new Session("device");
-        ConditionalKeepOnlineSession wrapper = new ConditionalKeepOnlineSession(parent, Duration.ofMinutes(1));
+        KeepOnlineSession wrapper = new KeepOnlineSession(parent, Duration.ofMinutes(1));
         DeviceSession ordinary = new LostDeviceSession("device", null, DefaultTransport.MQTT);
         assertThrows(IllegalArgumentException.class, () -> wrapper.replaceWith(ordinary));
         assertThrows(IllegalArgumentException.class, () -> wrapper.replaceWith(new Session("other-device")));
+        Session nextGeneration = new Session("device") {
+            @Override public String getId() { return "next-generation"; }
+        };
+        assertThrows(IllegalArgumentException.class, () -> wrapper.replaceWith(nextGeneration));
         assertThrows(IllegalArgumentException.class, () -> wrapper.replaceWith(null));
+        assertThrows(IllegalArgumentException.class, () -> wrapper.replaceWith(wrapper));
         assertSame(parent, wrapper.getParent());
+    }
+
+    @Test
+    public void resolverChecksNestedWrappersAndRejectsSameDeviceWrongGeneration() {
+        Session parent = new Session("device");
+        KeepOnlineSession nested = new KeepOnlineSession(new KeepOnlineSession(parent, Duration.ZERO), Duration.ZERO);
+        assertSame(parent, ConditionalDeviceSession.unwrap(nested));
+        KeepOnlineSession invalid = new KeepOnlineSession(parent, Duration.ZERO) {
+            @Override public String getId() { return "wrong-generation"; }
+        };
+        assertThrows(IllegalStateException.class, () -> ConditionalDeviceSession.unwrap(invalid));
+        DeviceSession child = new ChildrenDeviceSession("child", parent, null);
+        assertTrue(child.isWrapFrom(ConditionalDeviceSession.class));
+        assertNull(ConditionalDeviceSession.unwrap(child));
+        assertNull(ConditionalDeviceSession.unwrap(new KeepOnlineSession(child, Duration.ZERO)));
+    }
+
+    @Test
+    public void ordinaryKeepOnlineReplacementRemainsAvailable() {
+        DeviceSession first = new LostDeviceSession("ordinary", null, DefaultTransport.TCP);
+        DeviceSession next = new LostDeviceSession("ordinary", null, DefaultTransport.TCP);
+        KeepOnlineSession wrapper = new KeepOnlineSession(first, Duration.ZERO);
+        wrapper.replaceWith(next);
+        assertSame(next, wrapper.getParent());
+        assertNull(ConditionalDeviceSession.unwrap(wrapper));
     }
 
     private static class Session extends LostDeviceSession implements ConditionalDeviceSession, PersistentSession {
