@@ -18,11 +18,12 @@ import javax.annotation.Nullable;
 import java.net.InetSocketAddress;
 import java.time.Duration;
 import java.util.Optional;
+import java.util.Objects;
 
 public class KeepOnlineSession implements DeviceSession, ReplaceableDeviceSession, PersistentSession {
 
     @Getter
-    DeviceSession parent;
+    volatile DeviceSession parent;
 
     @Setter(AccessLevel.PACKAGE)
     private long lastKeepAliveTime = System.currentTimeMillis();
@@ -156,7 +157,15 @@ public class KeepOnlineSession implements DeviceSession, ReplaceableDeviceSessio
     }
 
     @Override
-    public void replaceWith(DeviceSession session) {
+    public synchronized void replaceWith(DeviceSession session) {
+        ConditionalDeviceSession current = ConditionalDeviceSession.unwrap(this);
+        if (current != null) {
+            ConditionalDeviceSession next = session == null ? null : ConditionalDeviceSession.unwrap(session);
+            if (session == this || next == null || !Objects.equals(current.getDeviceId(), next.getDeviceId())
+                || !Objects.equals(current.getId(), next.getId())) {
+                throw new IllegalArgumentException("conditional connection replacement must keep device and session identity");
+            }
+        }
         this.parent = session;
     }
 

@@ -128,6 +128,42 @@ public interface DeviceOperator extends Thing {
     Mono<Boolean> online(String serverId, String address, long onlineTime);
 
     /**
+     * 按生命周期版本原子发布连接归属和上线状态。成功返回新版本，冲突返回空；不支持原子写入时明确失败。
+     * 连接节点、会话 ID、可选地址/上线时间及状态快照必须同一次条件写入，不得冲突后改为无条件上线。
+     * 这只保护本次发布；调用方仍须负责准入票据、在途处理期限及后续会话写入的代际约束。
+     *
+     * @param expectedRevision 已读取的状态版本，不能在冲突后自动替换成最新版本重试
+     * @param serverId 连接节点 ID
+     * @param sessionId 本次连接的会话 ID
+     * @param address 可选地址；null 保留原地址
+     * @param onlineTime 大于 0 时同步原上线时间字段；有效的历史时间作为连续在线起点
+     */
+    default Mono<DeviceStateSnapshot> compareAndSetOnline(long expectedRevision, String serverId, String sessionId,
+                                                          String address, long onlineTime) {
+        return Mono.error(() -> new UnsupportedOperationException("conditional device online updates unavailable"));
+    }
+
+    /** 读取未完成的连接声明。过期声明仍可被读到，调用方不得将其当作在线归属。 */
+    default Mono<DeviceConnectionClaim> getConnectionClaim() {
+        return Mono.error(() -> new UnsupportedOperationException("connection claims unavailable"));
+    }
+
+    /** 仅在当前 owner/session 匹配且没有未到期声明时原子预留发布权；冲突返回空。 */
+    default Mono<DeviceConnectionClaim> claimConnection(String expectedServerId, String expectedSessionId, DeviceConnectionClaim claim) {
+        return Mono.error(() -> new UnsupportedOperationException("connection claims unavailable"));
+    }
+
+    /** 核验同一声明和存储端截止时间后，原子写入连接及生命周期；冲突返回空。 */
+    default Mono<DeviceStateSnapshot> publishConnection(DeviceConnectionClaim claim, String address, long onlineTime) {
+        return Mono.error(() -> new UnsupportedOperationException("connection claims unavailable"));
+    }
+
+    /** 只关闭仍属于 owner/session 的连接，不能清理后来的连接代际。 */
+    default Mono<DeviceStateSnapshot> unpublishConnection(String serverId, String sessionId) {
+        return Mono.error(() -> new UnsupportedOperationException("conditional connection removal unavailable"));
+    }
+
+    /**
      * 条件更新生命周期状态，成功返回实际新版本；版本冲突返回空，不支持时返回 UnsupportedOperationException。
      * 同状态保留既有连续起点（包括未知起点）；状态变化时使用 valueSince，null 表示起点未知。
      * 显式转离线同时更新原 offline 操作的路由和离线时间字段。

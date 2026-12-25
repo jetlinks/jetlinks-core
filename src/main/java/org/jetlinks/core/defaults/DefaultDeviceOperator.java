@@ -269,6 +269,117 @@ public class DefaultDeviceOperator implements DeviceOperator, StorageConfigurabl
             .map(state -> new DeviceStateSnapshot(state, null, 0, 0));
     }
 
+    private static final String CONNECTION_CLAIM = "deviceConnectionClaim";
+    private static final List<String> CONNECTION_FIELDS = Arrays.asList(STATE_SNAPSHOT, CONNECTION_CLAIM,
+        connectionServerId.getKey(), sessionId.getKey(), "state");
+
+    @Override
+    public Mono<DeviceConnectionClaim> getConnectionClaim() {
+        return storageMono.flatMap(storage -> storage.getConfig(CONNECTION_CLAIM))
+            .map(value -> ObjectMappers.parseJson(value.asString(), DeviceConnectionClaim.class));
+    }
+
+    @Override
+    public Mono<DeviceConnectionClaim> claimConnection(String expectedServerId, String expectedSessionId, DeviceConnectionClaim claim) {
+        return Mono.defer(() -> {
+            if (claim == null || !StringUtils.hasText(claim.getServerId()) || !StringUtils.hasText(claim.getToken())
+                || !StringUtils.hasText(claim.getSessionId()) || claim.getExpiresAt() <= 0) {
+                return Mono.error(() -> new IllegalArgumentException("connection claim parameters are invalid"));
+            }
+            String serialized = ObjectMappers.toJsonString(claim);
+            return storageMono.flatMap(storage -> storage.getConfigs(CONNECTION_FIELDS).flatMap(values -> {
+                if (values.getValue("state").map(v -> v.as(Byte.class)).orElse(DeviceState.unknown) == DeviceState.noActive
+                    || !Objects.equals(values.getString(connectionServerId.getKey(), ""), expectedServerId == null ? "" : expectedServerId)
+                    || !Objects.equals(values.getString(sessionId.getKey(), ""), expectedSessionId == null ? "" : expectedSessionId)) return Mono.empty();
+                DeviceConnectionClaim previous = values.getValue(CONNECTION_CLAIM)
+                    .map(v -> ObjectMappers.parseJson(v.asString(), DeviceConnectionClaim.class)).orElse(null);
+                // 声明不单独设置 TTL；缓存丢失不能撤销已绑定的平台发布权。替换与旧发布在同一记录上竞争。
+                if (previous != null && previous.getExpiresAt() > System.currentTimeMillis()) return Mono.empty();
+                Map<String,Object> updates = new HashMap<>();
+                updates.put(CONNECTION_CLAIM, serialized);
+                return updateConnection(storage, values, updates, previous == null ? 0 : previous.getExpiresAt(), claim.getExpiresAt(), null)
+                    .map(ignored -> ObjectMappers.parseJson(serialized, DeviceConnectionClaim.class));
+            }));
+        });
+    }
+
+    @Override
+    public Mono<DeviceStateSnapshot> publishConnection(DeviceConnectionClaim claim, String address, long onlineTime) {
+        return Mono.defer(() -> storageMono.flatMap(storage -> storage.getConfigs(CONNECTION_FIELDS).flatMap(values -> {
+            String reserved = values.getString(CONNECTION_CLAIM, "");
+            boolean initial = !reserved.isEmpty();
+            if (claim == null || (initial ? !reserved.equals(ObjectMappers.toJsonString(claim))
+                : !Objects.equals(values.getString(connectionServerId.getKey(), ""), claim.getServerId())
+                    || !Objects.equals(values.getString(sessionId.getKey(), ""), claim.getSessionId()))) return Mono.empty();
+            if (values.getValue("state").map(v -> v.as(Byte.class)).orElse(DeviceState.unknown) == DeviceState.noActive) return Mono.empty();
+            Map<String,Object> updates = new HashMap<>();
+            updates.put(CONNECTION_CLAIM, null);
+            updates.put(connectionServerId.getKey(), claim.getServerId());
+            updates.put(sessionId.getKey(), claim.getSessionId());
+            updates.put("state", DeviceState.online);
+            if (address != null) updates.put("address", address);
+            if (onlineTime > 0) updates.put("onlineTime", onlineTime);
+            return updateConnection(storage, values, updates, 0, initial ? claim.getExpiresAt() : 0, onlineTime > 0 ? onlineTime : null);
+        })));
+    }
+
+    @Override
+    public Mono<DeviceStateSnapshot> unpublishConnection(String serverId, String id) {
+        return Mono.defer(() -> storageMono.flatMap(storage -> storage.getConfigs(CONNECTION_FIELDS).flatMap(values -> {
+            if (!StringUtils.hasText(serverId) || !StringUtils.hasText(id)
+                || !Objects.equals(serverId, values.getString(connectionServerId.getKey(), ""))
+                || !Objects.equals(id, values.getString(sessionId.getKey(), ""))) return Mono.empty();
+            if (values.getValue("state").map(v -> v.as(Byte.class)).orElse(DeviceState.unknown) == DeviceState.noActive) return Mono.empty();
+            Map<String,Object> updates = new HashMap<>();
+            updates.put(CONNECTION_CLAIM, null);
+            updates.put(connectionServerId.getKey(), ""); updates.put(sessionId.getKey(), "");
+            updates.put("state", DeviceState.offline); updates.put("offlineTime", System.currentTimeMillis());
+            return updateConnection(storage, values, updates, 0, 0, null);
+        })));
+    }
+
+    private Mono<DeviceStateSnapshot> updateConnection(ConfigStorage storage, Values observed, Map<String,Object> changes, long notBefore, long deadline, Long periodHint) {
+        String raw = observed.getString(STATE_SNAPSHOT, "");
+        byte oldState = observed.getValue("state").map(v -> v.as(Byte.class)).orElse(DeviceState.unknown);
+        DeviceStateSnapshot previous = raw.isEmpty() ? new DeviceStateSnapshot(oldState, null, 0, 0)
+            : ObjectMappers.parseJson(raw, DeviceStateSnapshot.class);
+        byte state = changes.containsKey("state") ? Value.simple(changes.get("state")).as(Byte.class) : previous.getState();
+        long now = System.currentTimeMillis();
+        Long since = state == previous.getState() ? previous.getValueSince() : Long.valueOf(now);
+        if (periodHint != null && periodHint <= now) since = periodHint;
+        if (state == DeviceState.unknown || state == DeviceState.timeout) since = null;
+        DeviceStateSnapshot next = new DeviceStateSnapshot(state, since, now, Math.addExact(previous.getRevision(), 1));
+        Map<String,Object> updates = new HashMap<>(changes); updates.put(STATE_SNAPSHOT, ObjectMappers.toJsonString(next));
+        Map<String,Object> expected = new HashMap<>();
+        CONNECTION_FIELDS.forEach(key -> expected.put(key, observed.getAllValues().get(key)));
+        // 不重试旧请求；声明、既有连接、生命周期版本与存储端时钟一次比较，消除检查后写入窗口。
+        return storage.compareAndSet(expected, updates, notBefore, deadline).filter(Boolean::booleanValue).map(ignored -> next);
+    }
+
+    @Override
+    public Mono<DeviceStateSnapshot> compareAndSetOnline(long expectedRevision, String serverId, String sessionId,
+                                                          String address, long onlineTime) {
+        return Mono.defer(() -> {
+            if (expectedRevision < 0 || !StringUtils.hasText(serverId) || !StringUtils.hasText(sessionId)) {
+                return Mono.error(() -> new IllegalArgumentException("conditional device online parameters are invalid"));
+            }
+            return storageMono.flatMap(storage -> {
+                if (!storage.supportsAtomicUpdates()) {
+                    return Mono.error(() -> new UnsupportedOperationException("conditional device online updates unavailable"));
+                }
+                Map<String, Object> updates = new HashMap<>();
+                updates.put(connectionServerId.getKey(), serverId);
+                updates.put(DeviceConfigKey.sessionId.getKey(), sessionId);
+                updates.put(stateKey.getKey(), DeviceState.online);
+                if (address != null) updates.put("address", address);
+                if (onlineTime > 0) updates.put("onlineTime", onlineTime);
+                // 复用生命周期事实的原子写入；expectedRevision 非空时，CAS 失败不会重新读取后重放旧上线。
+                return writeState(storage, updates, expectedRevision, System.currentTimeMillis(),
+                    onlineTime > 0 ? onlineTime : null);
+            });
+        });
+    }
+
     @Override
     public Mono<DeviceStateSnapshot> compareAndSetState(long expectedRevision, byte state, Long valueSince) {
         return storageMono.flatMap(storage -> {

@@ -107,6 +107,28 @@ public class BlockingDeviceOperator implements DeviceOperator {
     }
 
     @Override
+    public Mono<org.jetlinks.core.device.DeviceConnectionClaim> getConnectionClaim() { return target.getConnectionClaim(); }
+
+    @Override
+    public Mono<org.jetlinks.core.device.DeviceConnectionClaim> claimConnection(String expectedServerId, String expectedSessionId, org.jetlinks.core.device.DeviceConnectionClaim claim) {
+        return target.claimConnection(expectedServerId, expectedSessionId, claim);
+    }
+
+    @Override
+    public Mono<DeviceStateSnapshot> publishConnection(org.jetlinks.core.device.DeviceConnectionClaim claim, String address, long onlineTime) {
+        return target.publishConnection(claim, address, onlineTime);
+    }
+
+    @Override
+    public Mono<DeviceStateSnapshot> unpublishConnection(String serverId, String sessionId) { return target.unpublishConnection(serverId, sessionId); }
+
+    @Override
+    public Mono<DeviceStateSnapshot> compareAndSetOnline(long expectedRevision, String serverId, String sessionId,
+                                                          String address, long onlineTime) {
+        return target.compareAndSetOnline(expectedRevision, serverId, sessionId, address, onlineTime);
+    }
+
+    @Override
     public Mono<DeviceStateSnapshot> compareAndSetState(long expectedRevision, byte state, Long valueSince) {
         return target.compareAndSetState(expectedRevision, state, valueSince);
     }

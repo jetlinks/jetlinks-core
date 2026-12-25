@@ -16,6 +16,13 @@ import java.util.Map;
  */
 public interface ClusterCache<K, V> {
 
+    /** 全条件与存储端截止时间（Unix 毫秒，0 为无限制）在同一原子操作中核验。
+     * 原子性限于实际执行的存储节点；跨节点复制和故障切换的持久性由存储部署保证。 */
+    default Mono<Boolean> compareAndSet(Map<? extends K, ? extends V> expected,
+                                        Map<? extends K, ? extends V> updates, long notBefore, long deadline) {
+        return Mono.error(() -> new UnsupportedOperationException("guarded cache updates unavailable"));
+    }
+
     /** 同时保证 compareAndSet 和带 expected 的 clearExcept 原子性。 */
     default boolean supportsAtomicUpdates() {
         return false;
