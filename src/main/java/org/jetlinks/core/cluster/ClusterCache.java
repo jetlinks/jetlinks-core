@@ -20,7 +20,7 @@ public interface ClusterCache<K, V> {
      * 原子性限于实际执行的存储节点；跨节点复制和故障切换的持久性由存储部署保证。 */
     default Mono<Boolean> compareAndSet(Map<? extends K, ? extends V> expected,
                                         Map<? extends K, ? extends V> updates, long notBefore, long deadline) {
-        return Mono.error(new UnsupportedOperationException("guarded cache updates unavailable"));
+        return Mono.error(() -> new UnsupportedOperationException("guarded cache updates unavailable"));
     }
 
     /** 同时保证 compareAndSet 和带 expected 的 clearExcept 原子性。 */

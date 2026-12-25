@@ -140,27 +140,27 @@ public interface DeviceOperator extends Thing {
      */
     default Mono<DeviceStateSnapshot> compareAndSetOnline(long expectedRevision, String serverId, String sessionId,
                                                           String address, long onlineTime) {
-        return Mono.error(new UnsupportedOperationException("conditional device online updates unavailable"));
+        return Mono.error(() -> new UnsupportedOperationException("conditional device online updates unavailable"));
     }
 
     /** 读取未完成的连接声明。过期声明仍可被读到，调用方不得将其当作在线归属。 */
     default Mono<DeviceConnectionClaim> getConnectionClaim() {
-        return Mono.error(new UnsupportedOperationException("connection claims unavailable"));
+        return Mono.error(() -> new UnsupportedOperationException("connection claims unavailable"));
     }
 
     /** 仅在当前 owner/session 匹配且没有未到期声明时原子预留发布权；冲突返回空。 */
     default Mono<DeviceConnectionClaim> claimConnection(String expectedServerId, String expectedSessionId, DeviceConnectionClaim claim) {
-        return Mono.error(new UnsupportedOperationException("connection claims unavailable"));
+        return Mono.error(() -> new UnsupportedOperationException("connection claims unavailable"));
     }
 
     /** 核验同一声明和存储端截止时间后，原子写入连接及生命周期；冲突返回空。 */
     default Mono<DeviceStateSnapshot> publishConnection(DeviceConnectionClaim claim, String address, long onlineTime) {
-        return Mono.error(new UnsupportedOperationException("connection claims unavailable"));
+        return Mono.error(() -> new UnsupportedOperationException("connection claims unavailable"));
     }
 
     /** 只关闭仍属于 owner/session 的连接，不能清理后来的连接代际。 */
     default Mono<DeviceStateSnapshot> unpublishConnection(String serverId, String sessionId) {
-        return Mono.error(new UnsupportedOperationException("conditional connection removal unavailable"));
+        return Mono.error(() -> new UnsupportedOperationException("conditional connection removal unavailable"));
     }
 
     /**

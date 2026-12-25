@@ -112,7 +112,7 @@ public interface DeviceSessionManager {
 
     /** 仅返回当前节点已经初始化的会话，不等待在途创建/替换，也不触发检查、上线或清理。 */
     default Mono<DeviceSession> getLoadedSession(String deviceId) {
-        return Mono.error(new UnsupportedOperationException("loaded local session read unavailable"));
+        return Mono.error(() -> new UnsupportedOperationException("loaded local session read unavailable"));
     }
 
     /**

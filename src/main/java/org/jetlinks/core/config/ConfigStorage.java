@@ -20,7 +20,7 @@ public interface ConfigStorage {
      * null 条件表示字段不存在。截止与条件必须在同一次原子操作中核验，不得在客户端预检查后写入。
      * 此接口不增加复制确认或共识；故障切换后已确认写入的保留由底层存储保证。 */
     default Mono<Boolean> compareAndSet(Map<String, Object> expected, Map<String, Object> updates, long notBefore, long deadline) {
-        return Mono.error(new UnsupportedOperationException("guarded configuration updates unavailable"));
+        return Mono.error(() -> new UnsupportedOperationException("guarded configuration updates unavailable"));
     }
 
     /** 同时保证 compareAndSet 和带 expected 的 clearExcept 原子性；仅实现 CAS 不得声明此能力。 */

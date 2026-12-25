@@ -284,7 +284,7 @@ public class DefaultDeviceOperator implements DeviceOperator, StorageConfigurabl
         return Mono.defer(() -> {
             if (claim == null || !StringUtils.hasText(claim.getServerId()) || !StringUtils.hasText(claim.getToken())
                 || !StringUtils.hasText(claim.getSessionId()) || claim.getExpiresAt() <= 0) {
-                return Mono.error(new IllegalArgumentException("connection claim parameters are invalid"));
+                return Mono.error(() -> new IllegalArgumentException("connection claim parameters are invalid"));
             }
             String serialized = ObjectMappers.toJsonString(claim);
             return storageMono.flatMap(storage -> storage.getConfigs(CONNECTION_FIELDS).flatMap(values -> {
@@ -361,11 +361,11 @@ public class DefaultDeviceOperator implements DeviceOperator, StorageConfigurabl
                                                           String address, long onlineTime) {
         return Mono.defer(() -> {
             if (expectedRevision < 0 || !StringUtils.hasText(serverId) || !StringUtils.hasText(sessionId)) {
-                return Mono.error(new IllegalArgumentException("conditional device online parameters are invalid"));
+                return Mono.error(() -> new IllegalArgumentException("conditional device online parameters are invalid"));
             }
             return storageMono.flatMap(storage -> {
                 if (!storage.supportsAtomicUpdates()) {
-                    return Mono.error(new UnsupportedOperationException("conditional device online updates unavailable"));
+                    return Mono.error(() -> new UnsupportedOperationException("conditional device online updates unavailable"));
                 }
                 Map<String, Object> updates = new HashMap<>();
                 updates.put(connectionServerId.getKey(), serverId);
