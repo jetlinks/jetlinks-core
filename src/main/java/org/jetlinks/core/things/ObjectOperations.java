@@ -62,6 +62,18 @@ public interface ObjectOperations extends Wrapper {
     }
 
     /**
+     * 为一次调用解析原命令支持。复合来源应在订阅内选择一个实际处理器，
+     * 使模型检查、命令创建与执行共用该选择。结果不能跨调用缓存。
+     *
+     * @param providerId 指定的逻辑来源，为空时由对象按命令选择
+     * @param commandId 原命令 ID
+     * @return 当前订阅的命令支持，取得句柄不授予执行权限
+     */
+    default Mono<CommandSupport> resolveCommand(String providerId, String commandId) {
+        return Mono.fromSupplier(() -> (providerId == null ? this : forProvider(providerId)).commands());
+    }
+
+    /**
      * 同步取得非空命令句柄；功能发现不授予执行权限。
      * 默认没有命令，创建/执行明确失败；来源可返回绑定实例的原 CommandSupport。
      *

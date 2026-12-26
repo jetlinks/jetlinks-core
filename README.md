@@ -59,6 +59,12 @@ Token 声明数字格式时优先满足格式约束；具体模式的格式支�
 
 实现入口为 `src/main/java/org/jetlinks/core/config/MonoConfigRead.java`、`MonoConfigsRead.java`、`src/main/java/org/jetlinks/core/defaults/MonoDeviceProduct.java`、`MonoVersionedMetadata.java` 及原 API 调用点。不缓存配置值、Storage、产品或物模型结果，不改变缓存失效、回源和父级继承规则；自定义操作符只保存查询参数和单一策略对象，不保存跨订阅结果。版本化物模型读取会二次确认缓存对象身份，本地更新按缓存对象后版本的顺序发布，避免并发读取混用新旧快照；正常版本切换保留上游 `ON_COMPLETE`，下游取消仍传播到当前活动源。
 
+## 命令静态声明
+
+`ObjectOperations.resolveCommand(providerId, commandId)` 为一次实例调用选择处理器，供同一次模型检查、命令创建和执行复用。每次订阅重新选择，长期句柄仍通过 `commands()` 获取。
+
+`AbstractCommandSupport.getRegisteredCommandIds` 按处理器的静态元数据筛选已注册的命令 ID，保留可调用的别名，不创建命令实例。依赖参数或调用者的元数据和权限仍在实际调用时解析。
+
 ## 执行观测
 
 只读对象指标与注解元数据见 [对象指标与属性元数据](docs/metrics.md)，复用 `MetadataUtils`、组合注解及 `Metrics.observe`，与下方执行过程观测分别承接各自的生命周期。
