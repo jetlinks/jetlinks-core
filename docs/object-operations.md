@@ -1,5 +1,9 @@
 # ObjectOperations SPI 设计
 
+命令的上下文包装 `ContextWriteCommandSupport` 通过 `ProxyCommandSupport.getProxyTarget()` 公开原始命令服务。注册方可沿代理链读取组合处理器。执行保留外层代理，每次订阅独立写入上下文。查询代理目标不会订阅上下文来源。
+
+命令包在 JDK 21 下通过 21 项测试。实现 `db103a92` 的 `ContextWriteCommandSupportTest` 同时验证了解包、零提前订阅及两次调用的上下文隔离。
+
 枚举元数据以原 `EnumDict.getValue()` 为键，同时保留默认文本和 `getI18nCode()`。普通命令输出与只读属性共用同一约定，消费端按请求语言调用 `MetadataUtils.resolveI18nMessage`。普通 Java 枚举继续使用常量名称。 `EnumType.Element` 与所属的 `Metadata` 一样支持 Java 序列化，跨服务传输会保留枚举原值、文本和说明。
 
 状态：已实现首期通用 SPI、relation 适配和后端接口。本文维护对象操作及语义契约；Monitor 采集与传播、本体业务模板继续在各自原文档维护。具体来源的支持范围与集中验证见第 9 节。
