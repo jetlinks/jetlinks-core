@@ -7,9 +7,12 @@ import reactor.core.publisher.Mono;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
 
 public abstract class AbstractCommandSupport implements CommandSupport {
 
@@ -108,6 +111,23 @@ public abstract class AbstractCommandSupport implements CommandSupport {
                 .map(m -> CommandUtils.wrapMetadata(handler.createCommand(), m));
         }
         return Mono.empty();
+    }
+
+    /**
+     * 从已注册的处理器静态声明中筛选可调用的命令 ID，不创建命令或查询运行时元数据。
+     * 仅返回字符串注册键，按类型登记的同一处理器不会重复计入。
+     */
+    public final Set<String> getRegisteredCommandIds(Predicate<? super FunctionMetadata> filter) {
+        Set<String> ids = new HashSet<>();
+        handlers.forEach((key, handler) -> {
+            if (key instanceof String id) {
+                FunctionMetadata metadata = handler.getMetadata();
+                if (metadata != null && filter.test(metadata)) {
+                    ids.add(id);
+                }
+            }
+        });
+        return Set.copyOf(ids);
     }
 
     public Optional<FunctionMetadata> getRegisteredMetadata(String commandId) {

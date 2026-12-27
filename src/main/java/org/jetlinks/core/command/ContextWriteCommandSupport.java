@@ -17,20 +17,15 @@ import java.util.Map;
  * @see 1.2.2
  */
 @AllArgsConstructor
-public class ContextWriteCommandSupport implements CommandSupport {
+public class ContextWriteCommandSupport implements ProxyCommandSupport {
 
     private final CommandSupport origin;
 
     private final Mono<Context> contextMono;
 
     @Override
-    public boolean isWrapperFor(Class<?> type) {
-        return origin.isWrapperFor(type);
-    }
-
-    @Override
-    public <T> T unwrap(Class<T> type) {
-        return origin.unwrap(type);
+    public CommandSupport getProxyTarget() {
+        return origin;
     }
 
     @Nonnull
@@ -90,11 +85,6 @@ public class ContextWriteCommandSupport implements CommandSupport {
             .flatMap(ctx -> origin
                 .executeToMono(commandId, parameters)
                 .contextWrite(ctx));
-    }
-
-    @Override
-    public <R, C extends Command<R>> C createCommand(String commandId) {
-        return origin.createCommand(commandId);
     }
 
     @Override
