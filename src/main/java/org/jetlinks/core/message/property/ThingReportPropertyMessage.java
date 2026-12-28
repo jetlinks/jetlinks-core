@@ -9,7 +9,6 @@ import javax.annotation.Nullable;
 import java.io.IOException;
 import java.io.ObjectInput;
 import java.io.ObjectOutput;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -81,25 +80,7 @@ public interface ThingReportPropertyMessage extends ThingMessage, PropertyMessag
         if (headers != null) {
             headers.forEach(target::addHeader);
         }
-        Map<String, Object> properties = getProperties();
-        Map<String, Object> values = copyMap(properties, propertyIds);
-        target.properties(values == null && properties != null ? new LinkedHashMap<>() : values);
-        target.propertySourceTimes(copyMap(getPropertySourceTimes(), propertyIds));
-        target.propertyStates(copyMap(getPropertyStates(), propertyIds));
-        return target;
-    }
-
-    private static <V> Map<String, V> copyMap(Map<String, V> source, Set<String> propertyIds) {
-        if (source == null) return null;
-        if (propertyIds == null) return new LinkedHashMap<>(source);
-        Map<String, V> result = null;
-        for (var entry : source.entrySet()) {
-            if (propertyIds.contains(entry.getKey())) {
-                if (result == null) result = new LinkedHashMap<>();
-                result.put(entry.getKey(), entry.getValue());
-            }
-        }
-        return result;
+        return copyPropertiesTo(target, propertyIds);
     }
 
     default MessageType getMessageType() {

@@ -13,6 +13,48 @@ import static org.junit.Assert.*;
 public class PropertyMessageTest {
 
     @Test
+    public void copyingSelectedReportPropertiesPreservesTheFailedWriteReply() {
+        var value = Map.of("n", 42);
+        var source = new ReportPropertyMessage().deviceId("d1").messageId("report").timestamp(10)
+            .success(Map.of("x", value, "drop", 1))
+            .propertySourceTimes(Map.of("missing", 9L))
+            .propertyStates(Map.of("x", "ok", "missing", "offline"));
+        source.addHeader("trace", "source");
+        var target = new WritePropertyMessageReply().deviceId("d2").messageId("write").timestamp(20)
+            .error("denied", "read only");
+        target.addHeader("trace", "target");
+
+        WritePropertyMessageReply copy = source.copyPropertiesTo(target, Set.of("x", "missing"));
+        assertSame(target, copy);
+        assertEquals("d2", copy.getDeviceId());
+        assertEquals("write", copy.getMessageId());
+        assertEquals(20L, copy.getTimestamp());
+        assertEquals(Map.of("trace", "target"), copy.getHeaders());
+        assertFailed(copy);
+        assertEquals(Set.of("x"), copy.getProperties().keySet());
+        assertSame(value, copy.getProperties().get("x"));
+        assertEquals(source.getPropertySourceTimes(), copy.getPropertySourceTimes());
+        assertEquals(source.getPropertyStates(), copy.getPropertyStates());
+        assertNotSame(source.getProperties(), copy.getProperties());
+        assertNotSame(source.getPropertySourceTimes(), copy.getPropertySourceTimes());
+        assertNotSame(source.getPropertyStates(), copy.getPropertyStates());
+    }
+
+    @Test
+    public void copyingAllReadReplyPropertiesDistinguishesNullAndEmptyMaps() {
+        PropertyMessage source = new ReadPropertyMessageReply().propertySourceTimes(Map.of());
+        var target = new ReportPropertyMessage().success(Map.of("old", 1))
+            .propertySourceTimes(Map.of("old", 10L))
+            .propertyStates(Map.of("old", "ok"));
+
+        source.copyPropertiesTo(target, null);
+        assertNull(target.getProperties());
+        assertEquals(Map.of(), target.getPropertySourceTimes());
+        assertNotSame(source.getPropertySourceTimes(), target.getPropertySourceTimes());
+        assertNull(target.getPropertyStates());
+    }
+
+    @Test
     public void replacesOnlySelectedPropertiesAndTheirExplicitMetadata() {
         var original = new LinkedHashMap<String, Object>();
         original.put("z", 1);

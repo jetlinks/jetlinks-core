@@ -152,6 +152,30 @@ public interface PropertyMessage extends Externalizable {
     PropertyMessage propertyStates(Map<String, String> states);
 
     /**
+     * 复制属性值、显式源时间和状态到独立的 Map，保留值对象的引用。
+     * 三张表分别按属性 ID 筛选，允许只有源时间或状态的属性。
+     *
+     * @param target      覆盖其属性数据，保留消息身份、消息头和回复状态
+     * @param propertyIds 需要复制的属性 ID，null 表示全部
+     * @return 传入的目标消息
+     */
+    default <T extends PropertyMessage> T copyPropertiesTo(T target, @Nullable Set<String> propertyIds) {
+        Map<String, Object> properties = getProperties();
+        Map<String, Object> values = copyEntries(properties, propertyIds);
+        target.properties(values == null && properties != null ? new LinkedHashMap<>() : values);
+        target.propertySourceTimes(copyEntries(getPropertySourceTimes(), propertyIds));
+        target.propertyStates(copyEntries(getPropertyStates(), propertyIds));
+        return target;
+    }
+
+    private static <V> Map<String, V> copyEntries(Map<String, V> source, @Nullable Set<String> propertyIds) {
+        if (source == null) return null;
+        if (propertyIds == null) return new LinkedHashMap<>(source);
+        // 按键复制没有需要保留的原表，也不按属性值的存在性过滤元数据。
+        return replaceEntries(propertyIds, null, source, null);
+    }
+
+    /**
      * 增量合并属性值，不修改源时间和状态。
      *
      * @param properties 属性信息
@@ -202,19 +226,25 @@ public interface PropertyMessage extends Externalizable {
 
     private static <V> Map<String, V> replaceEntries(Set<String> ids, Map<String, V> current,
                                                       Map<String, V> source, @Nullable Map<String, Object> values) {
-        if (current == null && source == null) return null;
-        Map<String, V> result = new LinkedHashMap<>();
+        Map<String, V> result = null;
         if (current != null) {
-            current.forEach((id, value) -> {
-                if (!ids.contains(id)) result.put(id, value);
-            });
+            for (var entry : current.entrySet()) {
+                if (ids.contains(entry.getKey())) continue;
+                if (result == null) result = Maps.newLinkedHashMapWithExpectedSize(current.size());
+                result.put(entry.getKey(), entry.getValue());
+            }
         }
         if (source != null) {
-            source.forEach((id, value) -> {
-                if (ids.contains(id) && (values == null || values.containsKey(id))) result.put(id, value);
-            });
+            for (var entry : source.entrySet()) {
+                String id = entry.getKey();
+                if (!ids.contains(id) || (values != null && !values.containsKey(id))) continue;
+                if (result == null) {
+                    result = Maps.newLinkedHashMapWithExpectedSize(Math.min(ids.size(), source.size()));
+                }
+                result.put(id, entry.getValue());
+            }
         }
-        return result.isEmpty() ? null : result;
+        return result;
     }
 
     @Override
