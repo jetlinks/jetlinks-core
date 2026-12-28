@@ -27,6 +27,7 @@ public class DataTypes {
         supports.put(ObjectType.ID, ObjectType::new);
         supports.put(UnknownType.ID, UnknownType::new);
 
+        supports.put(SignalType.ID, SignalType::new);
         supports.put(StringType.ID, StringType::new);
         supports.put("text", StringType::new);
 

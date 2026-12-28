@@ -9,6 +9,7 @@ import org.jetlinks.core.enums.ErrorCode;
 import org.jetlinks.core.exception.DeviceOperationException;
 import org.jetlinks.core.message.*;
 import org.jetlinks.core.message.interceptor.DeviceMessageSenderInterceptor;
+import org.jetlinks.core.message.signal.ReportSignalMessage;
 import org.reactivestreams.Publisher;
 import org.springframework.util.ObjectUtils;
 import org.springframework.util.StringUtils;
@@ -244,20 +245,21 @@ public class DefaultDeviceMessageSender implements DeviceMessageSender {
                     .andThen(globalInterceptor);
                 String server = serverAndInterceptor.getT1();
                 String parentGatewayId = serverAndInterceptor.getT3();
+                Flux<DeviceMessage> outbound = Flux
+                    .from(message)
+                    .flatMap(msg -> ReportSignalMessage.containsSignal(msg)
+                        ? Mono.error(new DeviceOperationException.NoStackTrace(ErrorCode.UNSUPPORTED_MESSAGE))
+                        : interceptor.preSend(operator, msg));
                 //有上级网关设备则通过父级设备发送消息
                 if (!StringUtils.hasText(server) && StringUtils.hasText(parentGatewayId)) {
-                    return Flux
-                        .from(message)
-                        .flatMap(msg -> interceptor.preSend(operator, msg))
+                    return outbound
                         .flatMap(msg -> this
                             .sendToParentDevice(parentGatewayId, msg)
                             .as(flux -> interceptor.afterSent(operator, msg, interceptor.doSend(operator, msg, flux)))
                         )
                         .map(r -> (R) r);
                 }
-                return Flux
-                    .from(message)
-                    .flatMap(msg -> interceptor.preSend(operator, msg))
+                return outbound
                     .concatMap(msg -> Flux
                         .defer(() -> {
                             //缓存中没有serverId,说明当前设备并未连接到平台.

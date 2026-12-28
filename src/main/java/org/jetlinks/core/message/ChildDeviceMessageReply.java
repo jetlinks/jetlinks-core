@@ -1,16 +1,20 @@
 package org.jetlinks.core.message;
 
 import com.alibaba.fastjson.JSONObject;
+import com.alibaba.fastjson.annotation.JSONType;
+import com.fasterxml.jackson.annotation.JsonGetter;
 import com.google.common.collect.Maps;
 import lombok.Getter;
 import lombok.Setter;
 import org.jetlinks.core.enums.ErrorCode;
+import org.jetlinks.core.message.signal.ReportSignalMessage;
 import org.jetlinks.core.utils.SerializeUtils;
 
 import javax.annotation.Nonnull;
 import java.io.IOException;
 import java.io.ObjectInput;
 import java.io.ObjectOutput;
+import java.util.Map;
 import java.util.function.BiConsumer;
 
 /**
@@ -21,6 +25,7 @@ import java.util.function.BiConsumer;
  */
 @Getter
 @Setter
+@JSONType(serialzeFilters = ReportSignalMessage.HeaderFilter.class)
 public class ChildDeviceMessageReply extends CommonDeviceMessageReply<ChildDeviceMessageReply> {
     private String childDeviceId;
 
@@ -61,9 +66,17 @@ public class ChildDeviceMessageReply extends CommonDeviceMessageReply<ChildDevic
         }
     }
 
+    @JsonGetter("headers")
+    private Map<String, Object> diagnosticHeaders() {
+        return ReportSignalMessage.containsSignal(childDeviceMessage) ? null : getHeaders();
+    }
+
     @Override
     public JSONObject toJson() {
         JSONObject json = super.toJson();
+        if (ReportSignalMessage.containsSignal(childDeviceMessage)) {
+            json.remove("headers");
+        }
         if (null != childDeviceMessage) {
             json.put("childDeviceMessage", childDeviceMessage.toJson());
         }

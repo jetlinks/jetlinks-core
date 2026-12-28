@@ -6,6 +6,7 @@ import lombok.SneakyThrows;
 import org.jetlinks.core.message.function.FunctionInvokeMessage;
 import org.jetlinks.core.message.property.ReadPropertyMessage;
 import org.jetlinks.core.message.property.ReportPropertyMessage;
+import org.jetlinks.core.message.signal.ReportSignalMessageTest;
 import org.junit.Test;
 
 import java.io.ByteArrayInputStream;
@@ -122,7 +123,9 @@ public class MessageTypeTest {
             if (value.deviceInstance != null && value.deviceInstance.get() instanceof ThingMessage) {
 
                 ByteArrayOutputStream out = new ByteArrayOutputStream();
-                ThingMessage source = (ThingMessage) value.deviceInstance.get();
+                ThingMessage source = value == MessageType.REPORT_SIGNAL
+                    ? ReportSignalMessageTest.sample()
+                    : (ThingMessage) value.deviceInstance.get();
                 {
                     source.thingId("device", "test");
                     source.messageId("test-msg");

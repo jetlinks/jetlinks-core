@@ -15,6 +15,7 @@ import org.jetlinks.core.message.function.FunctionInvokeMessageReply;
 import org.jetlinks.core.message.module.DefaultThingModuleMessage;
 import org.jetlinks.core.message.module.DeviceModuleMessage;
 import org.jetlinks.core.message.property.*;
+import org.jetlinks.core.message.signal.ReportSignalMessage;
 import org.jetlinks.core.message.state.DeviceStateCheckMessage;
 import org.jetlinks.core.message.state.DeviceStateCheckMessageReply;
 import org.jetlinks.core.things.ThingId;
@@ -135,7 +136,9 @@ public enum MessageType {
             return (T) reply;
 
         }
-    };
+    },
+    // 二进制按 ordinal 传输，新类型只能向后追加。
+    REPORT_SIGNAL(ReportSignalMessage::new);
 
     final Supplier<? extends Message> deviceInstance;
     final Supplier<? extends Message> thingInstance;

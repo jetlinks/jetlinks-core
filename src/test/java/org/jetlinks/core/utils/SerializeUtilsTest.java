@@ -20,6 +20,7 @@ import org.jetlinks.core.exception.RecursiveCallException;
 import org.jetlinks.core.message.DeviceMessage;
 import org.jetlinks.core.message.MessageType;
 import org.jetlinks.core.message.ThingMessage;
+import org.jetlinks.core.message.signal.ReportSignalMessageTest;
 import org.junit.Test;
 
 import java.io.*;
@@ -233,7 +234,7 @@ public class SerializeUtilsTest {
     public void testMessage() {
         for (MessageType value : MessageType.values()) {
             {
-                DeviceMessage msg = value.forDevice();
+                DeviceMessage msg = value == MessageType.REPORT_SIGNAL ? ReportSignalMessageTest.sample() : value.forDevice();
                 if (msg != null) {
                     DeviceMessage decode = (DeviceMessage) codec(msg);
 
