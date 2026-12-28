@@ -6,7 +6,6 @@ import com.google.common.collect.Maps;
 import lombok.Getter;
 import lombok.Setter;
 import org.jetlinks.core.enums.ErrorCode;
-import org.jetlinks.core.message.signal.ReportSignalMessage;
 import org.jetlinks.core.utils.SerializeUtils;
 
 import javax.annotation.Nonnull;
@@ -66,13 +65,13 @@ public class ChildDeviceMessageReply extends CommonDeviceMessageReply<ChildDevic
 
     @JsonGetter("headers")
     private Map<String, Object> diagnosticHeaders() {
-        return ReportSignalMessage.containsSignal(childDeviceMessage) ? null : getHeaders();
+        return Message.contains(childDeviceMessage, Message.HideEnvelopeHeaders.class) ? null : getHeaders();
     }
 
     @Override
     public JSONObject toJson() {
         JSONObject json = super.toJson();
-        if (ReportSignalMessage.containsSignal(childDeviceMessage)) {
+        if (Message.contains(childDeviceMessage, Message.HideEnvelopeHeaders.class)) {
             json.remove("headers");
         }
         if (null != childDeviceMessage) {

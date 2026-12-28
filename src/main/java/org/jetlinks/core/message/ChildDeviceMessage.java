@@ -7,14 +7,13 @@ import lombok.Getter;
 import lombok.Setter;
 import org.jetlinks.core.enums.ErrorCode;
 import org.jetlinks.core.exception.DeviceOperationException;
-import org.jetlinks.core.message.signal.ReportSignalMessage;
 import org.jetlinks.core.utils.SerializeUtils;
 
 import java.io.IOException;
 import java.io.ObjectInput;
 import java.io.ObjectOutput;
-import java.util.Map;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -56,13 +55,13 @@ public class ChildDeviceMessage extends CommonDeviceMessage<ChildDeviceMessage> 
 
     @JsonGetter("headers")
     private Map<String, Object> diagnosticHeaders() {
-        return ReportSignalMessage.containsSignal(childDeviceMessage) ? null : getHeaders();
+        return Message.contains(childDeviceMessage, Message.HideEnvelopeHeaders.class) ? null : getHeaders();
     }
 
     @Override
     public JSONObject toJson() {
         JSONObject json = super.toJson();
-        if (ReportSignalMessage.containsSignal(childDeviceMessage)) {
+        if (Message.contains(childDeviceMessage, Message.HideEnvelopeHeaders.class)) {
             json.remove("headers");
         }
         if (null != childDeviceMessage) {

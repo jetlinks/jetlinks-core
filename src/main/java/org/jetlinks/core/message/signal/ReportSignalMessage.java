@@ -4,14 +4,10 @@ import com.alibaba.fastjson.JSONObject;
 import com.fasterxml.jackson.annotation.JsonValue;
 import lombok.Getter;
 import lombok.Setter;
-import org.jetlinks.core.message.BatchMessage;
-import org.jetlinks.core.message.BroadcastMessage;
 import org.jetlinks.core.message.ChildDeviceMessage;
-import org.jetlinks.core.message.ChildDeviceMessageReply;
 import org.jetlinks.core.message.CommonDeviceMessage;
 import org.jetlinks.core.message.Message;
 import org.jetlinks.core.message.MessageType;
-import org.jetlinks.core.message.module.ThingModuleMessage;
 
 import java.io.IOException;
 import java.io.ObjectInput;
@@ -26,7 +22,8 @@ import static org.jetlinks.core.message.signal.SignalDescriptor.validText;
  */
 @Getter
 @Setter
-public class ReportSignalMessage extends CommonDeviceMessage<ReportSignalMessage> {
+public class ReportSignalMessage extends CommonDeviceMessage<ReportSignalMessage>
+    implements Message.UplinkOnly, Message.HideEnvelopeHeaders {
 
     private static final long serialVersionUID = 1L;
     private static final int VERSION = 1;
@@ -47,35 +44,8 @@ public class ReportSignalMessage extends CommonDeviceMessage<ReportSignalMessage
         return MessageType.REPORT_SIGNAL;
     }
 
-    /** 发送、分流和诊断时必须同时检查外层消息，不能只依赖最外层的消息类型。 */
     public static boolean containsSignal(Message message) {
-        return containsSignal(message, 0);
-    }
-
-    private static boolean containsSignal(Message message, int depth) {
-        if (depth > 64) {
-            throw new IllegalArgumentException("Excessive message nesting");
-        }
-        if (message instanceof ChildDeviceMessage child) {
-            return containsSignal(child.getChildDeviceMessage(), depth + 1);
-        }
-        if (message instanceof ChildDeviceMessageReply reply) {
-            return containsSignal(reply.getChildDeviceMessage(), depth + 1);
-        }
-        if (message instanceof ThingModuleMessage module) {
-            return containsSignal(module.getMessage(), depth + 1);
-        }
-        if (message instanceof BroadcastMessage broadcast) {
-            return containsSignal(broadcast.getMessage(), depth + 1);
-        }
-        if (message instanceof BatchMessage batch && batch.getMessages() != null) {
-            for (Message item : batch.getMessages()) {
-                if (containsSignal(item, depth + 1)) {
-                    return true;
-                }
-            }
-        }
-        return message instanceof ReportSignalMessage;
+        return Message.contains(message, ReportSignalMessage.class);
     }
 
     /**

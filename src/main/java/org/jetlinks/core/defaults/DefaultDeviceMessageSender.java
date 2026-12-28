@@ -9,7 +9,6 @@ import org.jetlinks.core.enums.ErrorCode;
 import org.jetlinks.core.exception.DeviceOperationException;
 import org.jetlinks.core.message.*;
 import org.jetlinks.core.message.interceptor.DeviceMessageSenderInterceptor;
-import org.jetlinks.core.message.signal.ReportSignalMessage;
 import org.reactivestreams.Publisher;
 import org.springframework.util.ObjectUtils;
 import org.springframework.util.StringUtils;
@@ -247,7 +246,7 @@ public class DefaultDeviceMessageSender implements DeviceMessageSender {
                 String parentGatewayId = serverAndInterceptor.getT3();
                 Flux<DeviceMessage> outbound = Flux
                     .from(message)
-                    .flatMap(msg -> ReportSignalMessage.containsSignal(msg)
+                    .flatMap(msg -> Message.contains(msg, Message.UplinkOnly.class)
                         ? Mono.error(new DeviceOperationException.NoStackTrace(ErrorCode.UNSUPPORTED_MESSAGE))
                         : interceptor.preSend(operator, msg));
                 //有上级网关设备则通过父级设备发送消息
