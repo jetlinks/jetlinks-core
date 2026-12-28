@@ -10,6 +10,7 @@ import org.springframework.util.CollectionUtils;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
+import java.beans.Transient;
 import java.io.Externalizable;
 import java.io.IOException;
 import java.io.ObjectInput;
@@ -127,6 +128,7 @@ public interface PropertyMessage extends Externalizable {
      *
      * @return 全部属性信息
      */
+    @Transient
     @JsonIgnore
     @JSONField(serialize = false)
     default List<Property> getCompleteProperties() {

@@ -42,6 +42,21 @@ public class SignalFrame implements Externalizable, Jsonable {
     @JsonIgnore
     private transient Object payload;
 
+    /** 直接接管样本数组。协议包仍须指定时间来源，使用设备时钟时还须设置首样本时间。 */
+    public static SignalFrame of(String streamId,
+                                 String runId,
+                                 long firstSampleIndex,
+                                 int samplesPerChannel,
+                                 Object payload) {
+        SignalFrame frame = new SignalFrame();
+        frame.streamId = streamId;
+        frame.runId = runId;
+        frame.firstSampleIndex = firstSampleIndex;
+        frame.samplesPerChannel = samplesPerChannel;
+        frame.payload = payload;
+        return frame;
+    }
+
     /** 与整条上报共用诊断白名单，避免安全转换按 Bean 属性复制原始样本。 */
     @Override
     @JsonValue

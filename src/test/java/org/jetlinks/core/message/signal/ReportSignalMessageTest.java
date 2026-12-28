@@ -1,5 +1,6 @@
 package org.jetlinks.core.message.signal;
 
+import io.netty.buffer.Unpooled;
 import org.jetlinks.core.device.DeviceInfo;
 import org.jetlinks.core.device.DeviceMessageSender;
 import org.jetlinks.core.device.StandaloneDeviceMessageBroker;
@@ -12,11 +13,20 @@ import org.jetlinks.core.message.ChildDeviceMessage;
 import org.jetlinks.core.message.ChildDeviceMessageReply;
 import org.jetlinks.core.message.Message;
 import org.jetlinks.core.message.MessageType;
+import org.jetlinks.core.message.codec.DefaultTransport;
+import org.jetlinks.core.message.codec.DeviceMessageCodec;
+import org.jetlinks.core.message.codec.EncodedMessage;
+import org.jetlinks.core.message.codec.FromDeviceMessageContext;
+import org.jetlinks.core.message.codec.MessageDecodeContext;
+import org.jetlinks.core.message.codec.MessageEncodeContext;
+import org.jetlinks.core.message.codec.Transport;
 import org.jetlinks.core.message.module.DeviceModuleMessage;
 import org.jetlinks.core.message.property.ReadPropertyMessage;
+import org.jetlinks.core.server.session.LostDeviceSession;
 import org.jetlinks.core.utils.SerializeUtils;
 import org.jetlinks.core.utils.json.ObjectMappers;
 import org.junit.Test;
+import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 
 import java.io.ByteArrayInputStream;
@@ -37,7 +47,10 @@ import static org.junit.Assert.*;
 public class ReportSignalMessageTest {
 
     public static ReportSignalMessage sample() {
-        ReportSignalMessage message = new ReportSignalMessage().deviceId("D1").messageId("m100").timestamp(1700000002000L);
+        return sample(new byte[]{-24, 3, 24, -4, -12, 1, 12, -2});
+    }
+
+    private static ReportSignalMessage sample(Object payload) {
         SignalDescriptor descriptor = new SignalDescriptor();
         descriptor.setSampleRateHz(1_000_000);
         descriptor.setCodec("int16");
@@ -52,18 +65,60 @@ public class ReportSignalMessageTest {
         y.setId("CH7");
         y.setOffset(-0.25);
         descriptor.setChannels(List.of(x, y));
-        message.setDescriptor(descriptor);
 
-        SignalFrame frame = new SignalFrame();
-        frame.setStreamId("bearing");
-        frame.setRunId("r1");
-        frame.setFirstSampleIndex(2_000_000);
-        frame.setSamplesPerChannel(2);
+        SignalFrame frame = SignalFrame.of("bearing", "r1", 2_000_000, 2, payload);
         frame.setFirstSampleTimeNs(1700000002000000000L);
         frame.setTimeSource("DEVICE_UTC");
-        frame.setPayload(new byte[]{-24, 3, 24, -4, -12, 1, 12, -2});
-        message.setFrame(frame);
-        return message;
+        return ReportSignalMessage.create("D1", descriptor, frame).messageId("m100").timestamp(1700000002000L);
+    }
+
+    @Test
+    public void decodedSamplesOutliveThePacket() {
+        ReportSignalMessage original = sample();
+        SignalDescriptor descriptor = original.getDescriptor();
+        // 已分帧的 TCP 报文包含 8 字节首样本序号，随后每路 2 个 int16 样本。
+        var codec = new DeviceMessageCodec() {
+            @Override
+            public Transport getSupportTransport() {
+                return DefaultTransport.TCP;
+            }
+
+            @Override
+            public Mono<ReportSignalMessage> decode(MessageDecodeContext context) {
+                EncodedMessage packet = context.getMessage();
+                var data = packet.getPayload();
+                int bytes = 2 * descriptor.getChannels().size() * descriptor.sampleWidth();
+                if (data.readableBytes() != Long.BYTES + bytes) {
+                    return Mono.error(new IllegalArgumentException("Invalid signal packet length"));
+                }
+                int start = data.readerIndex();
+                byte[] samples = packet.getBytes(start + Long.BYTES, bytes);
+                SignalFrame frame = SignalFrame.of("bearing", "r1", data.getLong(start), 2, samples);
+                frame.setTimeSource("RECEIVE");
+                String deviceId = ((FromDeviceMessageContext) context).getSession().getDeviceId();
+                return Mono.just(ReportSignalMessage.create(deviceId, descriptor, frame));
+            }
+
+            @Override
+            public Mono<EncodedMessage> encode(MessageEncodeContext context) {
+                return Mono.error(new UnsupportedOperationException());
+            }
+        };
+        var session = new LostDeviceSession("D1", null, codec.getSupportTransport());
+        byte[] samples = (byte[]) original.getFrame().getPayload();
+        var data = Unpooled.buffer().writeByte(0).writeLong(42).writeBytes(samples).readerIndex(1);
+        ReportSignalMessage report;
+        try {
+            report = codec.decode(FromDeviceMessageContext.of(session, EncodedMessage.simple(data))).block();
+            data.setZero(0, data.writerIndex());
+        } finally {
+            data.release();
+        }
+        report.validate();
+        assertEquals("D1", report.getDeviceId());
+        assertSame(descriptor, report.getDescriptor());
+        assertEquals(42, report.getFrame().getFirstSampleIndex());
+        assertArrayEquals(samples, (byte[]) report.getFrame().getPayload());
     }
 
     @Test
@@ -106,9 +161,9 @@ public class ReportSignalMessageTest {
 
     @Test
     public void preservesNativeArraysAndFloatBits() throws Exception {
-        ReportSignalMessage message = sample();
         short[] shorts = {Short.MIN_VALUE, 0, 1, Short.MAX_VALUE};
-        message.getFrame().setPayload(shorts);
+        ReportSignalMessage message = sample(shorts);
+        assertSame(shorts, message.getFrame().getPayload());
         ReportSignalMessage copy = (ReportSignalMessage) decode(encode(message));
         assertArrayEquals(shorts, (short[]) copy.getFrame().getPayload());
         assertArrayEquals(shorts, (short[]) roundTrip(message.getFrame()).getPayload());

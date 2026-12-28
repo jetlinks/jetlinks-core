@@ -34,6 +34,14 @@ public class ReportSignalMessage extends CommonDeviceMessage<ReportSignalMessage
     private SignalDescriptor descriptor;
     private SignalFrame frame;
 
+    /** 直接引用描述和帧，固定采样配置可在多帧之间只读复用。 */
+    public static ReportSignalMessage create(String deviceId, SignalDescriptor descriptor, SignalFrame frame) {
+        ReportSignalMessage message = new ReportSignalMessage().deviceId(deviceId);
+        message.descriptor = descriptor;
+        message.frame = frame;
+        return message;
+    }
+
     @Override
     public MessageType getMessageType() {
         return MessageType.REPORT_SIGNAL;
