@@ -7,6 +7,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.jetlinks.core.metadata.Jsonable;
+import org.jetlinks.core.metadata.types.SignalTimeSource;
 
 import java.io.Externalizable;
 import java.io.IOException;
@@ -105,7 +106,7 @@ public class SignalFrame implements Externalizable, Jsonable {
 
     private void validate(SignalDescriptor descriptor, int kind, long bytes) {
         if (!validText(streamId) || !validText(runId) || !validText(quality)
-            || !("DEVICE_UTC".equals(timeSource) || "RECEIVE".equals(timeSource))
+            || !(SignalTimeSource.DEVICE_UTC.name().equals(timeSource) || SignalTimeSource.RECEIVE.name().equals(timeSource))
             || samplesPerChannel <= 0 || firstSampleIndex < 0 || firstSampleIndex > Long.MAX_VALUE - samplesPerChannel
             || firstSampleTimeNs < 0) {
             throw new IllegalArgumentException("Invalid signal frame");

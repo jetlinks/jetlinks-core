@@ -11,6 +11,46 @@ import static org.junit.Assert.*;
 public class SignalTypeTest {
 
     @Test
+    public void typedSummaryKeepsThePropertyRepresentation() {
+        SignalSummary summary = new SignalSummary("bearing", "r1", "CH7", 9_007_199_254_740_993L,
+                                                  100, 100, 90, SignalSummary.Quality.incomplete,
+                                                  SignalTimeSource.RECEIVE, "custom");
+        SignalType type = new SignalType();
+        Map<String, Object> value = type.convert(summary);
+        assertEquals("9007199254740993", value.get("firstSampleIndex"));
+        assertEquals("incomplete", value.get("quality"));
+        assertEquals("RECEIVE", value.get("timeSource"));
+        assertEquals("custom", value.get("processingStatus"));
+        assertEquals(summary, SignalSummary.of(value));
+        String json = ObjectMappers.toJsonString(summary);
+        assertEquals(value, type.format(json));
+        assertEquals(summary, ObjectMappers.parseJson(json, SignalSummary.class));
+        assertSame(summary, SignalSummary.of(summary));
+        value.put("payload", "forbidden");
+        assertNull(type.convert(value));
+        assertNull(SignalSummary.of(ObjectMappers.toJsonString(value)));
+    }
+
+    @Test
+    public void rejectsInvalidWindowFields() {
+        SignalSummary summary = new SignalSummary("s", "r", "c", 0, 10, 10, 10, SignalSummary.Quality.good, null, null);
+        Map<String, Object> value = summary.toMap();
+        assertFalse(value.containsKey("timeSource"));
+        assertFalse(value.containsKey("processingStatus"));
+        assertEquals(summary, SignalSummary.of(value));
+        value.put("timeSource", "unknown");
+        assertNull(SignalSummary.of(value));
+        value.remove("timeSource");
+        value.put("receivedCount", 9);
+        assertNull(SignalSummary.of(value));
+        value.put("receivedCount", 10);
+        for (String index : new String[]{"-1", "01", "+2", Long.toString(Long.MAX_VALUE)}) {
+            value.put("firstSampleIndex", index);
+            assertNull(SignalSummary.of(value));
+        }
+    }
+
+    @Test
     public void onlyAcceptsBoundedWindowSummaries() {
         SignalType type = (SignalType) DataTypes.lookup("signal").get();
         type.setUnit("m/s²");
