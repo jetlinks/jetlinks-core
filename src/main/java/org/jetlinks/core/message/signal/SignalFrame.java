@@ -1,10 +1,12 @@
 package org.jetlinks.core.message.signal;
 
-import com.alibaba.fastjson.annotation.JSONField;
+import com.alibaba.fastjson.JSONObject;
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonValue;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.jetlinks.core.metadata.Jsonable;
 
 import java.io.Externalizable;
 import java.io.IOException;
@@ -21,7 +23,7 @@ import static org.jetlinks.core.message.signal.SignalDescriptor.validText;
 @Getter
 @Setter
 @NoArgsConstructor
-public class SignalFrame implements Externalizable {
+public class SignalFrame implements Externalizable, Jsonable {
 
     private static final long serialVersionUID = 1L;
     private static final int MAX_BYTES = 16 * 1024 * 1024;
@@ -38,8 +40,25 @@ public class SignalFrame implements Externalizable {
     private String quality = "good";
 
     @JsonIgnore
-    @JSONField(serialize = false)
-    private Object payload;
+    private transient Object payload;
+
+    /** 与整条上报共用诊断白名单，避免安全转换按 Bean 属性复制原始样本。 */
+    @Override
+    @JsonValue
+    public JSONObject toJson() {
+        JSONObject json = new JSONObject();
+        json.put("streamId", streamId);
+        json.put("runId", runId);
+        json.put("firstSampleIndex", Long.toString(firstSampleIndex));
+        json.put("samplesPerChannel", samplesPerChannel);
+        json.put("quality", quality);
+        return json;
+    }
+
+    @Override
+    public void fromJson(JSONObject json) {
+        throw new UnsupportedOperationException("Signal frames require binary transport");
+    }
 
     void validate(SignalDescriptor descriptor) {
         validatedBytes(descriptor, payloadKind());

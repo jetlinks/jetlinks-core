@@ -1,6 +1,5 @@
 package org.jetlinks.core.message.signal;
 
-import com.alibaba.fastjson.JSON;
 import org.jetlinks.core.device.DeviceInfo;
 import org.jetlinks.core.device.DeviceMessageSender;
 import org.jetlinks.core.device.StandaloneDeviceMessageBroker;
@@ -212,7 +211,8 @@ public class ReportSignalMessageTest {
         reply.addHeader("secret", "hidden");
         reply.setChildDeviceMessage(signal);
         for (Message message : List.of(signal, child, reply)) {
-            for (String json : List.of(message.toString(), JSON.toJSONString(message), ObjectMappers.toJsonString(message))) {
+            for (String json : List.of(message.toString(), ObjectMappers.toJsonString(message),
+                                       ObjectMappers.toJsonString(SerializeUtils.convertToSafelySerializable(message)))) {
                 assertFalse(json.contains("payload"));
                 assertFalse(json.contains("hidden"));
                 assertFalse(json.contains("sensitive-message-id"));
@@ -224,7 +224,35 @@ public class ReportSignalMessageTest {
         child.setChildDeviceMessage(new ReadPropertyMessage());
         assertTrue(child.toString().contains("hidden"));
         assertTrue(ObjectMappers.toJsonString(child).contains("hidden"));
-        assertTrue(JSON.toJSONString(child).contains("hidden"));
+        assertTrue(ObjectMappers.toJsonString(SerializeUtils.convertToSafelySerializable(child)).contains("hidden"));
+    }
+
+    @Test
+    public void standaloneFrameOnlyExposesItsSummary() {
+        SignalFrame frame = sample().getFrame();
+        frame.setFirstSampleIndex(9_007_199_254_740_993L);
+        Map<String, Object> expected = Map.of(
+            "streamId", "bearing", "runId", "r1", "firstSampleIndex", "9007199254740993",
+            "samplesPerChannel", 2, "quality", "good");
+        assertEquals(expected, frame.toJson());
+        assertEquals(expected, SerializeUtils.convertToSafelySerializable(frame));
+        assertEquals(expected, SerializeUtils.convertToSafelySerializable(frame, true));
+        assertEquals(expected, ObjectMappers.parseJson(ObjectMappers.toJsonString(frame), Map.class));
+        assertThrows(UnsupportedOperationException.class, () -> frame.fromJson(frame.toJson()));
+    }
+
+    @Test
+    public void incompleteFramesAllowDiagnosticsButRejectBinaryWrites() {
+        ReportSignalMessage message = new ReportSignalMessage();
+        assertEquals("REPORT_SIGNAL", message.toJson().get("messageType"));
+        message.setDescriptor(new SignalDescriptor());
+        message.setFrame(new SignalFrame());
+        assertFalse(message.toJson().containsKey("channelCount"));
+        assertThrows(IllegalArgumentException.class, () -> encode(message));
+
+        ReportSignalMessage missingPayload = sample();
+        missingPayload.getFrame().setPayload(null);
+        assertThrows(IllegalArgumentException.class, () -> encode(missingPayload));
     }
 
     @Test

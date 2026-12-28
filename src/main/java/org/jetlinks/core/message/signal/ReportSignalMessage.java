@@ -1,9 +1,6 @@
 package org.jetlinks.core.message.signal;
 
-import com.alibaba.fastjson.JSONAware;
 import com.alibaba.fastjson.JSONObject;
-import com.alibaba.fastjson.serializer.JSONSerializer;
-import com.alibaba.fastjson.serializer.PropertyPreFilter;
 import com.fasterxml.jackson.annotation.JsonValue;
 import lombok.Getter;
 import lombok.Setter;
@@ -29,7 +26,7 @@ import static org.jetlinks.core.message.signal.SignalDescriptor.validText;
  */
 @Getter
 @Setter
-public class ReportSignalMessage extends CommonDeviceMessage<ReportSignalMessage> implements JSONAware {
+public class ReportSignalMessage extends CommonDeviceMessage<ReportSignalMessage> {
 
     private static final long serialVersionUID = 1L;
     private static final int VERSION = 1;
@@ -93,18 +90,10 @@ public class ReportSignalMessage extends CommonDeviceMessage<ReportSignalMessage
         throw new IllegalArgumentException("Invalid signal envelope");
     }
 
-    /** 兼容直接使用旧 JSON 序列化器输出子设备外壳的诊断路径。 */
-    public static final class HeaderFilter implements PropertyPreFilter {
-        @Override
-        public boolean apply(JSONSerializer serializer, Object source, String name) {
-            return !"headers".equals(name) || !(source instanceof Message message) || !containsSignal(message);
-        }
-    }
-
     @Override
     @JsonValue
     public JSONObject toJson() {
-        JSONObject json = new JSONObject();
+        JSONObject json = frame == null ? new JSONObject() : frame.toJson();
         json.put("messageType", getMessageType().name());
         json.put("deviceId", getDeviceId());
         json.put("timestamp", getTimestamp());
@@ -112,20 +101,7 @@ public class ReportSignalMessage extends CommonDeviceMessage<ReportSignalMessage
             json.put("channelCount", descriptor.getChannels().size());
             json.put("sampleRateHz", descriptor.getSampleRateHz());
         }
-        if (frame != null) {
-            json.put("streamId", frame.getStreamId());
-            json.put("runId", frame.getRunId());
-            json.put("firstSampleIndex", Long.toString(frame.getFirstSampleIndex()));
-            json.put("samplesPerChannel", frame.getSamplesPerChannel());
-            json.put("quality", frame.getQuality());
-        }
         return json;
-    }
-
-    /** 兼容旧序列化器，避免按 Bean 属性输出诊断白名单之外的内容。 */
-    @Override
-    public String toJSONString() {
-        return toJson().toJSONString();
     }
 
     @Override

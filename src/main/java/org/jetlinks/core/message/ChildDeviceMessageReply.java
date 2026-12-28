@@ -1,7 +1,6 @@
 package org.jetlinks.core.message;
 
 import com.alibaba.fastjson.JSONObject;
-import com.alibaba.fastjson.annotation.JSONType;
 import com.fasterxml.jackson.annotation.JsonGetter;
 import com.google.common.collect.Maps;
 import lombok.Getter;
@@ -25,7 +24,6 @@ import java.util.function.BiConsumer;
  */
 @Getter
 @Setter
-@JSONType(serialzeFilters = ReportSignalMessage.HeaderFilter.class)
 public class ChildDeviceMessageReply extends CommonDeviceMessageReply<ChildDeviceMessageReply> {
     private String childDeviceId;
 

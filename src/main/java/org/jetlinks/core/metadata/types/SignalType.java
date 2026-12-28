@@ -13,6 +13,7 @@ import org.jetlinks.core.utils.json.ObjectMappers;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * 单通道信号的窗口接收摘要。只保存标识、样本范围和处理状态，不承载样本或文件引用。
@@ -50,7 +51,7 @@ public class SignalType extends AbstractType<SignalType> implements Converter<Ma
     @Override
     public void fromJson(JSONObject json) {
         super.fromJson(json);
-        setUnit(json.getString("unit"));
+        setUnit(Objects.toString(json.get("unit"), null));
     }
 
     @Override
