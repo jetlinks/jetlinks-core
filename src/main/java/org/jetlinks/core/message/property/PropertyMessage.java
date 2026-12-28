@@ -152,7 +152,7 @@ public interface PropertyMessage extends Externalizable {
     PropertyMessage propertyStates(Map<String, String> states);
 
     /**
-     * 合并属性
+     * 增量合并属性值，不修改源时间和状态。
      *
      * @param properties 属性信息
      * @return 合并后的消息
@@ -175,6 +175,46 @@ public interface PropertyMessage extends Externalizable {
             copy.putAll(properties);
             return properties(copy);
         }
+    }
+
+    /**
+     * 用来源消息中指定的属性替换当前值及其显式源时间、状态。未选属性保持原顺序，
+     * 选中属性按来源顺序追加。来源中缺失的键将被删除，显式 null 值保留。
+     *
+     * @param propertyIds 需要替换的属性，空集合不做修改
+     * @param source      来源消息，null 表示删除选中属性
+     * @return 当前消息
+     * @see #mergeProperties(Map)
+     */
+    default PropertyMessage replaceProperties(Set<String> propertyIds, @Nullable PropertyMessage source) {
+        if (propertyIds.isEmpty()) return this;
+        synchronized (this) {
+            Map<String, Object> values = replaceEntries(propertyIds, getProperties(),
+                                                        source == null ? null : source.getProperties(), null);
+            if (values == null) values = new LinkedHashMap<>();
+            propertySourceTimes(replaceEntries(propertyIds, getPropertySourceTimes(),
+                                                source == null ? null : source.getPropertySourceTimes(), values));
+            propertyStates(replaceEntries(propertyIds, getPropertyStates(),
+                                           source == null ? null : source.getPropertyStates(), values));
+            return properties(values);
+        }
+    }
+
+    private static <V> Map<String, V> replaceEntries(Set<String> ids, Map<String, V> current,
+                                                      Map<String, V> source, @Nullable Map<String, Object> values) {
+        if (current == null && source == null) return null;
+        Map<String, V> result = new LinkedHashMap<>();
+        if (current != null) {
+            current.forEach((id, value) -> {
+                if (!ids.contains(id)) result.put(id, value);
+            });
+        }
+        if (source != null) {
+            source.forEach((id, value) -> {
+                if (ids.contains(id) && (values == null || values.containsKey(id))) result.put(id, value);
+            });
+        }
+        return result.isEmpty() ? null : result;
     }
 
     @Override
