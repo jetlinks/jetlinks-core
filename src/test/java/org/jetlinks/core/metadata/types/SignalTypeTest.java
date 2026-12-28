@@ -1,5 +1,6 @@
 package org.jetlinks.core.metadata.types;
 
+import org.jetlinks.core.utils.SerializeUtils;
 import org.jetlinks.core.utils.json.ObjectMappers;
 import org.junit.Test;
 
@@ -11,21 +12,26 @@ import static org.junit.Assert.*;
 public class SignalTypeTest {
 
     @Test
-    public void typedSummaryKeepsThePropertyRepresentation() {
+    public void keepsTypedValuesAndPreservesJsonPrecision() {
         SignalSummary summary = new SignalSummary("bearing", "r1", "CH7", 9_007_199_254_740_993L,
                                                   100, 100, 90, SignalSummary.Quality.incomplete,
                                                   SignalTimeSource.RECEIVE, "custom");
         SignalType type = new SignalType();
-        Map<String, Object> value = type.convert(summary);
+        assertSame(summary, type.convert(summary));
+        assertSame(summary, type.validate(summary).assertSuccess());
+        Map<String, Object> value = summary.toJson();
         assertEquals("9007199254740993", value.get("firstSampleIndex"));
         assertEquals("incomplete", value.get("quality"));
         assertEquals("RECEIVE", value.get("timeSource"));
         assertEquals("custom", value.get("processingStatus"));
         assertEquals(summary, SignalSummary.of(value));
         String json = ObjectMappers.toJsonString(summary);
-        assertEquals(value, type.format(json));
+        assertEquals(summary, type.format(json));
+        assertEquals(value, ObjectMappers.parseJson(json, Map.class));
+        assertEquals(value, SerializeUtils.convertToSafelySerializable(summary));
+        assertEquals(value, SerializeUtils.convertToSafelySerializable(summary, false));
         assertEquals(summary, ObjectMappers.parseJson(json, SignalSummary.class));
-        assertSame(summary, SignalSummary.of(summary));
+        assertThrows(UnsupportedOperationException.class, () -> summary.fromJson(summary.toJson()));
         value.put("payload", "forbidden");
         assertNull(type.convert(value));
         assertNull(SignalSummary.of(ObjectMappers.toJsonString(value)));
@@ -34,7 +40,7 @@ public class SignalTypeTest {
     @Test
     public void rejectsInvalidWindowFields() {
         SignalSummary summary = new SignalSummary("s", "r", "c", 0, 10, 10, 10, SignalSummary.Quality.good, null, null);
-        Map<String, Object> value = summary.toMap();
+        Map<String, Object> value = summary.toJson();
         assertFalse(value.containsKey("timeSource"));
         assertFalse(value.containsKey("processingStatus"));
         assertEquals(summary, SignalSummary.of(value));
@@ -59,12 +65,17 @@ public class SignalTypeTest {
             "streamId", "bearing", "runId", "r1", "channelId", "CH7", "firstSampleIndex", "9007199254740993",
             "sampleRateHz", 1_000_000, "sampleCount", 1_000_000, "receivedCount", 980_000, "quality", "incomplete"));
         String json = ObjectMappers.toJsonString(summary);
-        assertEquals(summary, type.convert(json));
+        SignalSummary converted = type.convert(json);
+        assertEquals(9_007_199_254_740_993L, converted.firstSampleIndex());
+        assertEquals(summary, converted.toJson());
         assertNull(type.convert(json + "{}"));
-        assertNotSame(summary, type.convert(summary));
+        assertEquals(converted, type.convert(summary));
         summary.put("timeSource", "RECEIVE");
         summary.put("processingStatus", "failed");
-        assertEquals(summary, type.validate(summary).assertSuccess());
+        SignalSummary validated = (SignalSummary) type.validate(summary).assertSuccess();
+        assertEquals(SignalTimeSource.RECEIVE, validated.timeSource());
+        assertEquals(SignalSummary.STATUS_FAILED, validated.processingStatus());
+        assertNull(converted.processingStatus());
         summary.remove("processingStatus");
         summary.put("payload", new byte[]{42});
         assertFalse(type.validate(summary).isSuccess());
@@ -74,7 +85,7 @@ public class SignalTypeTest {
         summary.put("receivedCount", 1.25);
         assertNull(type.convert(summary));
         summary.put("receivedCount", 980_000L);
-        assertEquals(980_000, type.convert(summary).get("receivedCount"));
+        assertEquals(980_000, type.convert(summary).receivedCount());
         summary.put("firstSampleIndex", 9007199254740993L);
         assertNull(type.convert(summary));
         assertNull(type.convert("{}"));

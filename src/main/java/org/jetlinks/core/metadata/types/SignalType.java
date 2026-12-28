@@ -7,13 +7,12 @@ import org.hswebframework.web.i18n.LocaleUtils;
 import org.jetlinks.core.metadata.Converter;
 import org.jetlinks.core.metadata.ValidateResult;
 
-import java.util.Map;
 import java.util.Objects;
 
-/** 单通道信号属性。对外保留 {@link SignalSummary} 的标准 Map 表示。 */
+/** 单通道信号属性，值为 {@link SignalSummary}。 */
 @Getter
 @Setter
-public class SignalType extends AbstractType<SignalType> implements Converter<Map<String, Object>> {
+public class SignalType extends AbstractType<SignalType> implements Converter<SignalSummary> {
 
     public static final String ID = "signal";
 
@@ -44,19 +43,17 @@ public class SignalType extends AbstractType<SignalType> implements Converter<Ma
 
     @Override
     public ValidateResult validate(Object value) {
-        Map<String, Object> summary = convert(value);
+        SignalSummary summary = convert(value);
         return summary == null ? ValidateResult.fail("error.invalid_signal_summary") : ValidateResult.success(summary);
     }
 
     @Override
-    public Map<String, Object> format(Object value) {
+    public SignalSummary format(Object value) {
         return convert(value);
     }
 
-    /** @return 独立的摘要快照，非法值返回 null */
     @Override
-    public Map<String, Object> convert(Object value) {
-        SignalSummary summary = SignalSummary.of(value);
-        return summary == null ? null : summary.toMap();
+    public SignalSummary convert(Object value) {
+        return SignalSummary.of(value);
     }
 }

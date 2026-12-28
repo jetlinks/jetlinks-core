@@ -1,19 +1,22 @@
 package org.jetlinks.core.metadata.types;
 
+import com.alibaba.fastjson.JSONObject;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectReader;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
+import org.jetlinks.core.metadata.Jsonable;
 import org.jetlinks.core.utils.json.ObjectMappers;
 
 import javax.annotation.Nullable;
+import java.io.Serializable;
 import java.util.Map;
 import java.util.Set;
 
 /**
- * 单通道的窗口接收摘要。窗口内用长整型计算位置，属性值中使用十进制字符串以保留精度。
+ * 单通道的窗口接收摘要。内部用长整型计算位置，JSON 中使用十进制字符串以保留精度。
  * 时间来源和处理状态缺省时不写入属性。
  */
 public record SignalSummary(String streamId,
@@ -25,7 +28,7 @@ public record SignalSummary(String streamId,
                             int receivedCount,
                             Quality quality,
                             @Nullable SignalTimeSource timeSource,
-                            @Nullable String processingStatus) {
+                            @Nullable String processingStatus) implements Serializable, Jsonable {
 
     public enum Quality {
         good, incomplete
@@ -111,9 +114,14 @@ public record SignalSummary(String streamId,
         return value instanceof Long number && number >= 0 && number <= Integer.MAX_VALUE ? number.intValue() : -1;
     }
 
-    /** 保持属性消息的 Map 编码，避免将 Java 对象类型带入传输和存储。 */
-    @SuppressWarnings("unchecked")
-    public Map<String, Object> toMap() {
-        return ObjectMappers.JSON_MAPPER.convertValue(this, Map.class);
+    /** 安全转换也沿用 Jackson 的大序号和可选字段规则。 */
+    @Override
+    public JSONObject toJson() {
+        return ObjectMappers.JSON_MAPPER.convertValue(this, JSONObject.class);
+    }
+
+    @Override
+    public void fromJson(JSONObject json) {
+        throw new UnsupportedOperationException("Use SignalSummary.of to read an immutable summary");
     }
 }

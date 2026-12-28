@@ -20,7 +20,9 @@ import org.jetlinks.core.exception.RecursiveCallException;
 import org.jetlinks.core.message.DeviceMessage;
 import org.jetlinks.core.message.MessageType;
 import org.jetlinks.core.message.ThingMessage;
+import org.jetlinks.core.message.property.ReportPropertyMessage;
 import org.jetlinks.core.message.signal.ReportSignalMessageTest;
+import org.jetlinks.core.metadata.types.SignalSummary;
 import org.junit.Test;
 
 import java.io.*;
@@ -228,6 +230,17 @@ public class SerializeUtilsTest {
 
         }
 
+    }
+
+    @Test
+    public void signalSummarySurvivesPropertyMessageRoundTrip() {
+        SignalSummary summary = new SignalSummary("s", "r", "ch", 9_007_199_254_740_993L,
+                                                  100, 100, 100, SignalSummary.Quality.good, null, null);
+        ReportPropertyMessage message = new ReportPropertyMessage().deviceId("d1");
+        message.setProperties(Map.of("accX", summary, "rms", 1.25));
+        ReportPropertyMessage copy = (ReportPropertyMessage) codec(message);
+        assertEquals(message.getProperties(), copy.getProperties());
+        assertEquals(summary, codec(summary));
     }
 
     @Test
