@@ -2,6 +2,7 @@ package org.jetlinks.core.message;
 
 import org.apache.commons.collections.MapUtils;
 import org.hswebframework.web.bean.FastBeanCopier;
+import org.jetlinks.core.message.module.ThingModuleMessage;
 import org.jetlinks.core.metadata.Jsonable;
 import org.jetlinks.core.utils.ConverterUtils;
 
@@ -30,6 +31,48 @@ import static org.jetlinks.core.message.MessageType.UNKNOWN;
  * @see ChildDeviceMessageReply
  */
 public interface Message extends Jsonable, Externalizable {
+
+    /** 只能由设备上报，包装后也不允许下发。 */
+    interface UplinkOnly extends Message {
+    }
+
+    /** 诊断输出应隐藏外层消息头，消息自身的摘要由其 toJson 实现负责。 */
+    interface HideEnvelopeHeaders extends Message {
+    }
+
+    /** 检查消息本身和嵌套消息，按类型短路匹配，不读取业务载荷。 */
+    static boolean contains(@Nullable Message message, Class<? extends Message> type) {
+        return contains(message, type, 0);
+    }
+
+    private static boolean contains(Message message, Class<? extends Message> type, int depth) {
+        if (depth > 64) {
+            throw new IllegalArgumentException("Excessive message nesting");
+        }
+        if (type.isInstance(message)) {
+            return true;
+        }
+        if (message instanceof ChildDeviceMessage child) {
+            return contains(child.getChildDeviceMessage(), type, depth + 1);
+        }
+        if (message instanceof ChildDeviceMessageReply reply) {
+            return contains(reply.getChildDeviceMessage(), type, depth + 1);
+        }
+        if (message instanceof ThingModuleMessage module) {
+            return contains(module.getMessage(), type, depth + 1);
+        }
+        if (message instanceof BroadcastMessage broadcast) {
+            return contains(broadcast.getMessage(), type, depth + 1);
+        }
+        if (message instanceof BatchMessage batch && batch.getMessages() != null) {
+            for (Message item : batch.getMessages()) {
+                if (contains(item, type, depth + 1)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
 
     default MessageType getMessageType() {
         return UNKNOWN;

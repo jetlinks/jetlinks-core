@@ -1,6 +1,7 @@
 package org.jetlinks.core.message;
 
 import com.alibaba.fastjson.JSONObject;
+import com.fasterxml.jackson.annotation.JsonGetter;
 import com.google.common.collect.Maps;
 import lombok.Getter;
 import lombok.Setter;
@@ -12,6 +13,7 @@ import java.io.IOException;
 import java.io.ObjectInput;
 import java.io.ObjectOutput;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -51,9 +53,17 @@ public class ChildDeviceMessage extends CommonDeviceMessage<ChildDeviceMessage> 
         return reply;
     }
 
+    @JsonGetter("headers")
+    private Map<String, Object> diagnosticHeaders() {
+        return Message.contains(childDeviceMessage, Message.HideEnvelopeHeaders.class) ? null : getHeaders();
+    }
+
     @Override
     public JSONObject toJson() {
         JSONObject json = super.toJson();
+        if (Message.contains(childDeviceMessage, Message.HideEnvelopeHeaders.class)) {
+            json.remove("headers");
+        }
         if (null != childDeviceMessage) {
             json.put("childDeviceMessage", childDeviceMessage.toJson());
         }

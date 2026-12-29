@@ -79,7 +79,8 @@ public class WritePropertyMessageReply extends CommonDeviceMessageReply<WritePro
 
     @Override
     public WritePropertyMessageReply properties(Map<String, Object> properties) {
-        return success(properties);
+        this.properties = properties;
+        return this;
     }
 
     public synchronized WritePropertyMessageReply addProperty(String key, Object value) {

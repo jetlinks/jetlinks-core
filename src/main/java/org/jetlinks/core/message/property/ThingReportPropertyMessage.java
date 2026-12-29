@@ -5,11 +5,13 @@ import org.jetlinks.core.message.ThingMessage;
 import org.jetlinks.core.things.ThingProperty;
 import org.jetlinks.core.things.ThingType;
 
+import javax.annotation.Nullable;
 import java.io.IOException;
 import java.io.ObjectInput;
 import java.io.ObjectOutput;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 上报设备属性,通常由设备定时上报,方向: 设备->平台
@@ -55,6 +57,31 @@ public interface ThingReportPropertyMessage extends ThingMessage, PropertyMessag
      * @return this
      */
     ThingReportPropertyMessage success(List<ThingProperty> properties);
+
+    /**
+     * 将标准上报字段复制到新建的同类消息。消息头和属性相关的 Map 独立，内部的值仍共享。
+     *
+     * @return 传入的目标消息
+     */
+    default <T extends ThingReportPropertyMessage> T copyTo(T target) {
+        return copyTo(target, null);
+    }
+
+    /**
+     * 按属性 ID 复制属性值、显式源时间和状态。消息身份与消息头完整复制。
+     *
+     * @param target      新建的同类消息
+     * @param propertyIds 需要复制的属性 ID，null 表示全部
+     * @return 传入的目标消息
+     */
+    default <T extends ThingReportPropertyMessage> T copyTo(T target, @Nullable Set<String> propertyIds) {
+        target.thingId(getThingType(), getThingId()).messageId(getMessageId()).timestamp(getTimestamp());
+        Map<String, Object> headers = getHeaders();
+        if (headers != null) {
+            headers.forEach(target::addHeader);
+        }
+        return copyPropertiesTo(target, propertyIds);
+    }
 
     default MessageType getMessageType() {
         return MessageType.REPORT_PROPERTY;

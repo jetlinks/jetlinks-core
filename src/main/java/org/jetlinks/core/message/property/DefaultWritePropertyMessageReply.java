@@ -86,7 +86,8 @@ public class DefaultWritePropertyMessageReply extends CommonThingMessageReply<De
 
     @Override
     public DefaultWritePropertyMessageReply properties(Map<String, Object> properties) {
-        return success(properties);
+        this.properties = properties;
+        return this;
     }
 
     public static DefaultWritePropertyMessageReply create() {

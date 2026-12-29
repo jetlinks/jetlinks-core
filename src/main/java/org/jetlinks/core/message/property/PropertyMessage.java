@@ -10,6 +10,7 @@ import org.springframework.util.CollectionUtils;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
+import java.beans.Transient;
 import java.io.Externalizable;
 import java.io.IOException;
 import java.io.ObjectInput;
@@ -127,6 +128,7 @@ public interface PropertyMessage extends Externalizable {
      *
      * @return 全部属性信息
      */
+    @Transient
     @JsonIgnore
     @JSONField(serialize = false)
     default List<Property> getCompleteProperties() {
@@ -150,7 +152,31 @@ public interface PropertyMessage extends Externalizable {
     PropertyMessage propertyStates(Map<String, String> states);
 
     /**
-     * 合并属性
+     * 复制属性值、显式源时间和状态到独立的 Map，保留值对象的引用。
+     * 三张表分别按属性 ID 筛选，允许只有源时间或状态的属性。
+     *
+     * @param target      覆盖其属性数据，保留消息身份、消息头和回复状态
+     * @param propertyIds 需要复制的属性 ID，null 表示全部
+     * @return 传入的目标消息
+     */
+    default <T extends PropertyMessage> T copyPropertiesTo(T target, @Nullable Set<String> propertyIds) {
+        Map<String, Object> properties = getProperties();
+        Map<String, Object> values = copyEntries(properties, propertyIds);
+        target.properties(values == null && properties != null ? new LinkedHashMap<>() : values);
+        target.propertySourceTimes(copyEntries(getPropertySourceTimes(), propertyIds));
+        target.propertyStates(copyEntries(getPropertyStates(), propertyIds));
+        return target;
+    }
+
+    private static <V> Map<String, V> copyEntries(Map<String, V> source, @Nullable Set<String> propertyIds) {
+        if (source == null) return null;
+        if (propertyIds == null) return new LinkedHashMap<>(source);
+        // 按键复制没有需要保留的原表，也不按属性值的存在性过滤元数据。
+        return replaceEntries(propertyIds, null, source, null);
+    }
+
+    /**
+     * 增量合并属性值，不修改源时间和状态。
      *
      * @param properties 属性信息
      * @return 合并后的消息
@@ -173,6 +199,52 @@ public interface PropertyMessage extends Externalizable {
             copy.putAll(properties);
             return properties(copy);
         }
+    }
+
+    /**
+     * 用来源消息中指定的属性替换当前值及其显式源时间、状态。未选属性保持原顺序，
+     * 选中属性按来源顺序追加。来源中缺失的键将被删除，显式 null 值保留。
+     *
+     * @param propertyIds 需要替换的属性，空集合不做修改
+     * @param source      来源消息，null 表示删除选中属性
+     * @return 当前消息
+     * @see #mergeProperties(Map)
+     */
+    default PropertyMessage replaceProperties(Set<String> propertyIds, @Nullable PropertyMessage source) {
+        if (propertyIds.isEmpty()) return this;
+        synchronized (this) {
+            Map<String, Object> values = replaceEntries(propertyIds, getProperties(),
+                                                        source == null ? null : source.getProperties(), null);
+            if (values == null) values = new LinkedHashMap<>();
+            propertySourceTimes(replaceEntries(propertyIds, getPropertySourceTimes(),
+                                                source == null ? null : source.getPropertySourceTimes(), values));
+            propertyStates(replaceEntries(propertyIds, getPropertyStates(),
+                                           source == null ? null : source.getPropertyStates(), values));
+            return properties(values);
+        }
+    }
+
+    private static <V> Map<String, V> replaceEntries(Set<String> ids, Map<String, V> current,
+                                                      Map<String, V> source, @Nullable Map<String, Object> values) {
+        Map<String, V> result = null;
+        if (current != null) {
+            for (var entry : current.entrySet()) {
+                if (ids.contains(entry.getKey())) continue;
+                if (result == null) result = Maps.newLinkedHashMapWithExpectedSize(current.size());
+                result.put(entry.getKey(), entry.getValue());
+            }
+        }
+        if (source != null) {
+            for (var entry : source.entrySet()) {
+                String id = entry.getKey();
+                if (!ids.contains(id) || (values != null && !values.containsKey(id))) continue;
+                if (result == null) {
+                    result = Maps.newLinkedHashMapWithExpectedSize(Math.min(ids.size(), source.size()));
+                }
+                result.put(id, entry.getValue());
+            }
+        }
+        return result;
     }
 
     @Override
