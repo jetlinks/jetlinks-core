@@ -37,8 +37,10 @@ public record SignalSummary(String streamId,
     public static final String STATUS_FAILED = "failed";
     public static final String STATUS_CHANGED = "changed";
 
+    /** 摘要 JSON 读写共用的字符数上限。 */
+    public static final int MAX_JSON_LENGTH = 2048;
+
     private static final int MAX_TEXT_LENGTH = 64;
-    private static final int MAX_JSON_LENGTH = 2048;
     private static final Set<String> FIELDS = Set.of(
         "streamId", "runId", "channelId", "firstSampleIndex", "sampleRateHz",
         "sampleCount", "receivedCount", "quality", "timeSource", "processingStatus");
