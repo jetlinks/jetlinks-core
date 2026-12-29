@@ -2,6 +2,7 @@ package org.jetlinks.core.metadata.types;
 
 import com.alibaba.fastjson.JSONObject;
 import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectReader;
@@ -19,6 +20,7 @@ import java.util.Set;
  * 单通道的窗口接收摘要。内部用长整型计算位置，JSON 中使用十进制字符串以保留精度。
  * 时间来源和处理状态缺省时不写入属性。
  */
+@JsonInclude(JsonInclude.Include.NON_NULL)
 public record SignalSummary(String streamId,
                             String runId,
                             String channelId,
@@ -77,8 +79,8 @@ public record SignalSummary(String streamId,
             || !(map.get("channelId") instanceof String channel)
             || !(map.get("firstSampleIndex") instanceof String index) || !validText(index)
             || !(map.get("quality") instanceof String quality)
-            || map.containsKey("timeSource") && !(map.get("timeSource") instanceof String)
-            || map.containsKey("processingStatus") && !(map.get("processingStatus") instanceof String)) {
+            || map.get("timeSource") != null && !(map.get("timeSource") instanceof String)
+            || map.get("processingStatus") != null && !(map.get("processingStatus") instanceof String)) {
             return null;
         }
         try {

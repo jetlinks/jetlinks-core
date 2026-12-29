@@ -1,5 +1,6 @@
 package org.jetlinks.core.metadata.types;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.jetlinks.core.utils.SerializeUtils;
 import org.jetlinks.core.utils.json.ObjectMappers;
 import org.junit.Test;
@@ -35,6 +36,20 @@ public class SignalTypeTest {
         value.put("payload", "forbidden");
         assertNull(type.convert(value));
         assertNull(SignalSummary.of(ObjectMappers.toJsonString(value)));
+    }
+
+    @Test
+    public void roundTripsMissingAndNullOptionalFields() throws Exception {
+        var mapper = new ObjectMapper();
+        var summary = new SignalSummary("s", "r", "c", 0, 10, 10, 10, SignalSummary.Quality.good, null, null);
+        String json = mapper.writeValueAsString(summary);
+        assertEquals(summary.toJson(), mapper.readValue(json, Map.class));
+        assertEquals(summary, mapper.readValue(json, SignalSummary.class));
+
+        var previous = summary.toJson();
+        previous.put("timeSource", null);
+        previous.put("processingStatus", null);
+        assertEquals(summary, SignalSummary.of(mapper.writeValueAsString(previous)));
     }
 
     @Test
