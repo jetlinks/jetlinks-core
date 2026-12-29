@@ -357,11 +357,31 @@ public class ReportSignalMessageTest {
                 assertEquals(signal.toJson(), message == signal ? fields : fields.get("childDeviceMessage"));
             }
         }
-        assertThrows(UnsupportedOperationException.class, () -> MessageType.convertMessage(signal.toJson()));
         child.setChildDeviceMessage(new ReadPropertyMessage());
         assertTrue(child.toString().contains("hidden"));
         assertTrue(ObjectMappers.toJsonString(child).contains("hidden"));
         assertTrue(ObjectMappers.toJsonString(SerializeUtils.convertToSafelySerializable(child)).contains("hidden"));
+    }
+
+    @Test
+    public void diagnosticJsonRestoresOnlySignalIdentityAndTime() {
+        ReportSignalMessage signal = sample().timestamp(1234);
+        var child = ChildDeviceMessage.create("parent", signal);
+        var restored = MessageType.<ChildDeviceMessage>convertMessage(child.toJson()).orElseThrow();
+        var report = ReportSignalMessage.requireSignal(restored);
+        assertEquals(signal.getDeviceId(), report.getDeviceId());
+        assertEquals(signal.getTimestamp(), report.getTimestamp());
+        assertThrows(IllegalArgumentException.class, report::validate);
+        assertThrows(IllegalArgumentException.class, () -> encode(report));
+
+        var json = signal.toJson();
+        json.put("descriptor", signal.getDescriptor());
+        json.put("frame", signal.getFrame());
+        json.put("headers", Map.of("extra", true));
+        signal.fromJson(json);
+        assertNull(signal.getDescriptor());
+        assertNull(signal.getFrame());
+        assertFalse(signal.getHeader("extra").isPresent());
     }
 
     @Test

@@ -4,6 +4,7 @@ import com.alibaba.fastjson.JSONObject;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonValue;
 import lombok.Getter;
+import org.hswebframework.web.bean.FastBeanCopier;
 import org.jetlinks.core.message.ChildDeviceMessage;
 import org.jetlinks.core.message.CommonDeviceMessage;
 import org.jetlinks.core.message.Message;
@@ -95,7 +96,10 @@ public class ReportSignalMessage extends CommonDeviceMessage<ReportSignalMessage
 
     @Override
     public void fromJson(JSONObject json) {
-        signalData.fromJson(json);
+        // 诊断 JSON 只还原消息元信息，复用实例时也不能沿用上一次的样本。
+        setDescriptor(null);
+        setFrame(null);
+        FastBeanCopier.copy(json, this, FastBeanCopier.include("deviceId", "timestamp"));
     }
 
     /** 校验描述和样本区间，不扫描样本。输入无效时抛出 IllegalArgumentException。 */
