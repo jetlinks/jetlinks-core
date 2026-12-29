@@ -165,6 +165,7 @@ public class ReportSignalMessageTest {
         SignalData data = new SignalData(message.getDescriptor(), message.getFrame());
         assertSame(data.getDescriptor(), message.getSignalData().getDescriptor());
         assertSame(data.getFrame(), message.getSignalData().getFrame());
+        assertArrayEquals(encodeParts(data.getDescriptor(), data.getFrame()), encodeParts(data));
         SignalData copy = roundTrip(data);
         assertEquals(data.getDescriptor(), copy.getDescriptor());
         assertSampleFrame(data.getFrame(), copy.getFrame());
@@ -178,6 +179,46 @@ public class ReportSignalMessageTest {
 
         data.getFrame().setPayload(new byte[4]);
         assertThrows(IllegalArgumentException.class, () -> roundTrip(data));
+    }
+
+    @Test
+    public void standaloneSignalDataRestoresMissingPartsWhenReused() throws IOException {
+        var source = sample().getSignalData();
+        var descriptorOnly = new SignalData(source.getDescriptor(), null);
+        var frameOnly = new SignalData(null, source.getFrame());
+        var restored = new SignalData();
+        byte[] bytes = encodeParts(source, descriptorOnly, frameOnly, new SignalData());
+        try (var in = new ObjectInputStream(new ByteArrayInputStream(bytes))) {
+            restored.readExternal(in);
+            restored.validate();
+            restored.readExternal(in);
+            assertEquals(source.getDescriptor(), restored.getDescriptor());
+            assertNull(restored.getFrame());
+            restored.readExternal(in);
+            assertNull(restored.getDescriptor());
+            assertSampleFrame(source.getFrame(), restored.getFrame());
+            restored.readExternal(in);
+            assertNull(restored.getDescriptor());
+            assertNull(restored.getFrame());
+            assertThrows(IllegalArgumentException.class, restored::validate);
+        }
+    }
+
+    @Test
+    public void rejectsPartialDataInDeviceReports() throws Exception {
+        ReportSignalMessage message = sample();
+        message.setFrame(null);
+        assertThrows(IllegalArgumentException.class, () -> encode(message));
+
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (var out = new ObjectOutputStream(bytes)) {
+            out.writeByte(1);
+            new CommonDeviceMessage<>().deviceId("D1").writeExternal(out);
+            message.getSignalData().writeExternal(out);
+        }
+        try (var in = new ObjectInputStream(new ByteArrayInputStream(bytes.toByteArray()))) {
+            assertThrows(StreamCorruptedException.class, () -> new ReportSignalMessage().readExternal(in));
+        }
     }
 
     @Test
@@ -368,6 +409,14 @@ public class ReportSignalMessageTest {
                             && error.getCode() == ErrorCode.UNSUPPORTED_MESSAGE)
                         .verify();
         }
+    }
+
+    private static byte[] encodeParts(Externalizable... parts) throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (var out = new ObjectOutputStream(bytes)) {
+            for (Externalizable part : parts) part.writeExternal(out);
+        }
+        return bytes.toByteArray();
     }
 
     private static <T extends Externalizable> T roundTrip(T value) throws IOException {

@@ -122,7 +122,11 @@ public class SignalDescriptor implements Externalizable {
 
     @Override
     public void readExternal(ObjectInput in) throws IOException {
-        sampleRateHz = in.readInt();
+        readExternal(in, in.readInt());
+    }
+
+    void readExternal(ObjectInput in, int sampleRateHz) throws IOException {
+        this.sampleRateHz = sampleRateHz;
         codec = in.readUTF();
         byteLayout = in.readUTF();
         channelLayout = in.readUTF();

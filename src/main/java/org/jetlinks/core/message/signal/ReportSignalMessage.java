@@ -118,6 +118,6 @@ public class ReportSignalMessage extends CommonDeviceMessage<ReportSignalMessage
             throw new StreamCorruptedException("Unsupported signal version");
         }
         super.readExternal(in);
-        signalData.readExternal(in);
+        signalData.readExternal(in, false);
     }
 }
