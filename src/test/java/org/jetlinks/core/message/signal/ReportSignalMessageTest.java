@@ -11,6 +11,7 @@ import org.jetlinks.core.exception.DeviceOperationException;
 import org.jetlinks.core.message.BatchMessage;
 import org.jetlinks.core.message.ChildDeviceMessage;
 import org.jetlinks.core.message.ChildDeviceMessageReply;
+import org.jetlinks.core.message.CommonDeviceMessage;
 import org.jetlinks.core.message.Message;
 import org.jetlinks.core.message.MessageType;
 import org.jetlinks.core.message.codec.DefaultTransport;
@@ -137,6 +138,46 @@ public class ReportSignalMessageTest {
             assertEquals(original.getTimestamp(), copy.getTimestamp());
             assertSampleFrame(original.getFrame(), copy.getFrame());
         }
+    }
+
+    @Test
+    public void preservesV1WireLayout() throws IOException {
+        ReportSignalMessage message = sample();
+        CommonDeviceMessage<?> header = new CommonDeviceMessage<>();
+        header.setDeviceId(message.getDeviceId());
+        header.setMessageId(message.getMessageId());
+        header.setTimestamp(message.getTimestamp());
+        ByteArrayOutputStream expected = new ByteArrayOutputStream();
+        try (ObjectOutputStream out = new ObjectOutputStream(expected)) {
+            out.writeByte(MessageType.REPORT_SIGNAL.ordinal());
+            out.writeBoolean(true);
+            out.writeByte(1);
+            header.writeExternal(out);
+            message.getDescriptor().writeExternal(out);
+            message.getFrame().writeExternal(out);
+        }
+        assertArrayEquals(expected.toByteArray(), encode(message));
+    }
+
+    @Test
+    public void roundTripsSignalDataWithoutDeviceEnvelope() throws IOException {
+        ReportSignalMessage message = sample();
+        SignalData data = new SignalData(message.getDescriptor(), message.getFrame());
+        assertSame(data.getDescriptor(), message.getSignalData().getDescriptor());
+        assertSame(data.getFrame(), message.getSignalData().getFrame());
+        SignalData copy = roundTrip(data);
+        assertEquals(data.getDescriptor(), copy.getDescriptor());
+        assertSampleFrame(data.getFrame(), copy.getFrame());
+
+        Map<String, Object> expected = Map.of(
+            "streamId", "bearing", "runId", "r1", "firstSampleIndex", "2000000",
+            "samplesPerChannel", 2, "quality", "good", "channelCount", 2, "sampleRateHz", 1_000_000);
+        assertEquals(expected, SerializeUtils.convertToSafelySerializable(data));
+        assertEquals(expected, ObjectMappers.parseJson(ObjectMappers.toJsonString(data), Map.class));
+        assertThrows(UnsupportedOperationException.class, () -> data.fromJson(data.toJson()));
+
+        data.getFrame().setPayload(new byte[4]);
+        assertThrows(IllegalArgumentException.class, () -> roundTrip(data));
     }
 
     @Test

@@ -1,9 +1,9 @@
 package org.jetlinks.core.message.signal;
 
 import com.alibaba.fastjson.JSONObject;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonValue;
 import lombok.Getter;
-import lombok.Setter;
 import org.jetlinks.core.message.ChildDeviceMessage;
 import org.jetlinks.core.message.CommonDeviceMessage;
 import org.jetlinks.core.message.Message;
@@ -20,22 +20,37 @@ import static org.jetlinks.core.message.signal.SignalDescriptor.validText;
  * 自描述的设备上行信号帧。每帧至多 256 路、60 秒、16 MiB 样本。
  * 仅二进制传输包含样本，JSON 用于诊断，不能据此恢复原帧。
  */
-@Getter
-@Setter
 public class ReportSignalMessage extends CommonDeviceMessage<ReportSignalMessage>
     implements Message.UplinkOnly, Message.HideEnvelopeHeaders {
 
     private static final long serialVersionUID = 1L;
     private static final int VERSION = 1;
 
-    private SignalDescriptor descriptor;
-    private SignalFrame frame;
+    @Getter
+    @JsonIgnore
+    private final SignalData signalData = new SignalData();
+
+    public SignalDescriptor getDescriptor() {
+        return signalData.getDescriptor();
+    }
+
+    public void setDescriptor(SignalDescriptor descriptor) {
+        signalData.setDescriptor(descriptor);
+    }
+
+    public SignalFrame getFrame() {
+        return signalData.getFrame();
+    }
+
+    public void setFrame(SignalFrame frame) {
+        signalData.setFrame(frame);
+    }
 
     /** 直接引用描述和帧，固定采样配置可在多帧之间只读复用。 */
     public static ReportSignalMessage create(String deviceId, SignalDescriptor descriptor, SignalFrame frame) {
         ReportSignalMessage message = new ReportSignalMessage().deviceId(deviceId);
-        message.descriptor = descriptor;
-        message.frame = frame;
+        message.setDescriptor(descriptor);
+        message.setFrame(frame);
         return message;
     }
 
@@ -71,30 +86,22 @@ public class ReportSignalMessage extends CommonDeviceMessage<ReportSignalMessage
     @Override
     @JsonValue
     public JSONObject toJson() {
-        JSONObject json = frame == null ? new JSONObject() : frame.toJson();
+        JSONObject json = signalData.toJson();
         json.put("messageType", getMessageType().name());
         json.put("deviceId", getDeviceId());
         json.put("timestamp", getTimestamp());
-        if (descriptor != null && descriptor.getChannels() != null) {
-            json.put("channelCount", descriptor.getChannels().size());
-            json.put("sampleRateHz", descriptor.getSampleRateHz());
-        }
         return json;
     }
 
     @Override
     public void fromJson(JSONObject json) {
-        throw new UnsupportedOperationException("Signal frames require binary transport");
+        signalData.fromJson(json);
     }
 
     /** 校验描述和样本区间，不扫描样本。输入无效时抛出 IllegalArgumentException。 */
     @Override
     public void validate() {
-        if (descriptor == null || frame == null) {
-            throw new IllegalArgumentException("Missing signal descriptor or frame");
-        }
-        descriptor.validate();
-        frame.validate(descriptor);
+        signalData.validate();
     }
 
     @Override
@@ -102,8 +109,7 @@ public class ReportSignalMessage extends CommonDeviceMessage<ReportSignalMessage
         validate();
         out.writeByte(VERSION);
         super.writeExternal(out);
-        descriptor.writeValidated(out);
-        frame.writeExternal(out);
+        signalData.writeValidated(out);
     }
 
     @Override
@@ -112,9 +118,6 @@ public class ReportSignalMessage extends CommonDeviceMessage<ReportSignalMessage
             throw new StreamCorruptedException("Unsupported signal version");
         }
         super.readExternal(in);
-        descriptor = new SignalDescriptor();
-        descriptor.readExternal(in);
-        frame = new SignalFrame();
-        frame.readExternal(in, descriptor);
+        signalData.readExternal(in);
     }
 }
