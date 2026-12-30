@@ -152,26 +152,16 @@ public interface FileQueue<T> extends Queue<T> {
          * 通过{@link reactor.core.publisher.Flux#subscribe()}订阅数据,仅支持一个订阅者.
          * {@link reactor.core.publisher.Flux} 可通过 {@link Sinks.Many#asFlux()} 获取
          *
-         * @param clearWhenDispose 当流结束时,是否清空队列
+         * 完成或失败时，等待下游按需取完已有记录再关闭。取消订阅时按配置清空或保留队列中剩余的记录。
+         * 已出队的记录不再由队列保管。
+         *
+         * @param clearWhenDispose 取消订阅时是否清空剩余记录
          * @return FluxProcessor
          * @see Sinks.Many#tryEmitNext(Object)
          * @see reactor.core.publisher.Flux#subscribe()
          */
         default Sinks.Many<T> buildFluxProcessor(boolean clearWhenDispose) {
-            FileQueue<T> queue = !clearWhenDispose
-                    ?
-                    new FileQueueProxy<T>(build()) {
-                        @Override
-                        public void clear() {
-                            super.flush();
-                        }
-                    }
-                    : build();
-
-            return Sinks.unsafe()
-                        .many()
-                        .unicast()
-                        .onBackpressureBuffer(queue, queue::close);
+            return new UnicastFileQueue<>(build(), clearWhenDispose).sink;
         }
     }
 }
