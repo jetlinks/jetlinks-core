@@ -1,6 +1,8 @@
 package org.jetlinks.core.cache;
 
 import org.junit.Test;
+import org.reactivestreams.Subscription;
+import reactor.core.publisher.BaseSubscriber;
 import reactor.core.publisher.Sinks;
 import reactor.test.StepVerifier;
 
@@ -61,6 +63,41 @@ public class UnicastFileQueueTest {
             .thenCancel()
             .verify();
         assertTrue(discarded.isEmpty());
+        assertEquals(List.of(2), new ArrayList<>(queue));
+        assertEquals(1, queue.closes);
+    }
+
+    @Test
+    public void cancelDuringPollDiscardsOnlyTheInFlightItem() {
+        List<Integer> delivered = new ArrayList<>();
+        List<Integer> discarded = new ArrayList<>();
+        var subscriber = new BaseSubscriber<Integer>() {
+            @Override
+            protected void hookOnSubscribe(Subscription subscription) {
+                // Request after both records have been queued.
+            }
+
+            @Override
+            protected void hookOnNext(Integer value) {
+                delivered.add(value);
+            }
+        };
+        TestQueue queue = new TestQueue();
+        var buffer = new FileQueueProxy<Integer>(queue) {
+            @Override
+            public Integer poll() {
+                Integer value = super.poll();
+                subscriber.cancel();
+                return value;
+            }
+        };
+        var sink = new UnicastFileQueue<>(buffer, false).sink;
+        sink.asFlux().doOnDiscard(Integer.class, discarded::add).subscribe(subscriber);
+        assertEquals(Sinks.EmitResult.OK, sink.tryEmitNext(1));
+        assertEquals(Sinks.EmitResult.OK, sink.tryEmitNext(2));
+        subscriber.request(1);
+        assertTrue(delivered.isEmpty());
+        assertEquals(List.of(1), discarded);
         assertEquals(List.of(2), new ArrayList<>(queue));
         assertEquals(1, queue.closes);
     }
