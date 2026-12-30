@@ -14,8 +14,18 @@ public class UnicastFileQueueTest {
 
     @Test
     public void drainBeforeCompletingOrFailing() {
+        checkDrain(false);
+    }
+
+    @Test
+    public void closeFailurePreservesLastItemAndOriginalTerminalSignal() {
+        checkDrain(true);
+    }
+
+    private void checkDrain(boolean failClose) {
         for (boolean fail : new boolean[]{false, true}) {
             TestQueue queue = new TestQueue();
+            queue.failClose = failClose;
             Sinks.Many<Integer> sink = new UnicastFileQueue<>(queue, true).sink;
             IllegalStateException error = new IllegalStateException();
             var verifier = StepVerifier.create(sink.asFlux(), 0)
@@ -56,6 +66,17 @@ public class UnicastFileQueueTest {
     }
 
     @Test
+    public void closeFailureOnEmptyQueueDoesNotInterruptCompletion() {
+        TestQueue queue = new TestQueue();
+        queue.failClose = true;
+        Sinks.Many<Integer> sink = new UnicastFileQueue<>(queue, false).sink;
+        StepVerifier.create(sink.asFlux())
+            .then(() -> assertEquals(Sinks.EmitResult.OK, sink.tryEmitComplete()))
+            .verifyComplete();
+        assertEquals(1, queue.closes);
+    }
+
+    @Test
     public void emptyTerminationClosesEvenWithoutSubscriber() {
         TestQueue queue = new TestQueue();
         Sinks.Many<Integer> sink = new UnicastFileQueue<>(queue, false).sink;
@@ -67,6 +88,7 @@ public class UnicastFileQueueTest {
 
     private static final class TestQueue extends ArrayDeque<Integer> implements FileQueue<Integer> {
         int closes;
+        boolean failClose;
 
         @Override
         public Integer poll() {
@@ -77,6 +99,9 @@ public class UnicastFileQueueTest {
         @Override
         public void close() {
             closes++;
+            if (failClose) {
+                throw new IllegalStateException("close failed");
+            }
         }
 
         @Override

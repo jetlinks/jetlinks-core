@@ -153,7 +153,7 @@ public interface FileQueue<T> extends Queue<T> {
          * {@link reactor.core.publisher.Flux} 可通过 {@link Sinks.Many#asFlux()} 获取
          *
          * 完成或失败时，等待下游按需取完已有记录再关闭。取消订阅时按配置清空或保留队列中剩余的记录。
-         * 已出队的记录不再由队列保管。
+         * 已出队的记录不再由队列保管。关闭时的非致命异常记入日志，不覆盖已取出的记录或流的终止信号。
          *
          * @param clearWhenDispose 取消订阅时是否清空剩余记录
          * @return FluxProcessor

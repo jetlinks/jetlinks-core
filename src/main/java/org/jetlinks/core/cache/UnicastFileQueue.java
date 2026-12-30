@@ -1,5 +1,7 @@
 package org.jetlinks.core.cache;
 
+import lombok.extern.slf4j.Slf4j;
+import reactor.core.Exceptions;
 import reactor.core.Scannable;
 import reactor.core.publisher.Sinks;
 
@@ -7,6 +9,7 @@ import reactor.core.publisher.Sinks;
  * The unicast sink signals termination before draining its buffer. Serialize termination
  * with queue access so even a queue that rejects reads after close can finish draining.
  */
+@Slf4j
 final class UnicastFileQueue<T> extends FileQueueProxy<T> {
 
     final Sinks.Many<T> sink;
@@ -63,7 +66,13 @@ final class UnicastFileQueue<T> extends FileQueueProxy<T> {
     public synchronized void close() {
         if (!closed) {
             closed = true;
-            super.close();
+            try {
+                super.close();
+            } catch (Throwable error) {
+                // poll may already have removed the final item. Let Reactor deliver it and the original signal.
+                Exceptions.throwIfFatal(error);
+                log.warn("Failed to close the unicast file queue", error);
+            }
         }
     }
 
